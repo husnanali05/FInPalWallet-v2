@@ -1,0 +1,25 @@
+name: gen_z_personal_finance_tracker
+description: A native Cyber-Pastel Gen Z Finance Tracker with an AI companion.
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.2.0
+  image_picker: ^1.0.4
+  http: ^1.1.0
+  google_fonts: ^6.1.0
+  intl: ^0.18.1
+  speech_to_text: ^7.4.0
+  datadog_flutter_plugin: ^3.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,27 @@
+# Task Board — FInPalWallet-v2
+
+**Konvensi Status:** `TODO` | `IN PROGRESS` | `TESTING` | `BLOCKED` | `DONE`  
+**Aturan:** Setiap task baru wajib mencatat hasil test di `TEST_PLAN_AND_RESULTS.md`, perubahan di `CHANGELOG.md`, dan setiap error di `ERROR_LOG.md`.
+
+| Task ID | Fase | Judul Task | Prioritas | Status | Target Verifikasi / DoD |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `T-001` | Fase 0 | Duplikasi aman `FinPalWallet` → `FInPalWallet-v2` (tanpa `.git`/`.env`) & update `.gitignore` | P0 | `DONE` | `git remote -v` kosong, `.env` tidak ada, repo asli untouched |
+| `T-002` | Fase 0 | Instalasi toolchain lokal (`Node.js v22`, `Flutter SDK`) & baseline check | P0 | `DONE` | Node `v22.23.5`, Flutter `3.50.1`, `npm run build`, `flutter analyze`, `flutter test` tercatat di `TEST_PLAN_AND_RESULTS.md` |
+| `T-003` | Fase 0 | Inisialisasi 5 dokumen engineering governance (`docs/engineering/`) & initial commit | P0 | `DONE` | 5 dokumen lengkap ter-commit di branch `main` lokal |
+| `T-004` | Fase 1 | Hapus Datadog (`dd-trace`, RUM, `datadog_flutter_plugin`), arsipkan/hapus `k8s/`, & hapus fitur **Slay Mode** | P0 | `TODO` | Zero referensi Datadog & Slay Mode di runtime code |
+| `T-005` | Fase 1 | Refactor backend ke Vercel Serverless (`api/health`, `api/ai/chat`, `api/ai/receipt`, `api/ai/critique`) + `vercel.json` | P0 | `TODO` | Endpoint jalan lokal & compatible Vercel Serverless, dynamic `PORT`, CORS aman |
+| `T-006` | Fase 1 | Bangun 4-Tier AI Router (Gemini → Groq → OpenRouter `:free` → Regex Parser) + Rate Limiter & Prompt Server-Side | P0 | `TODO` | Unit + integration test fallback `429`/`500` & rate-limiter `PASS` |
+| `T-007` | Fase 1 | Setup GitHub Actions CI (`ci.yml`) untuk auto-test Backend + Flutter Web build | P1 | `TODO` | Workflow valid untuk `npm test`, `flutter analyze`, `flutter test`, `flutter build web` |
+| `T-008` | Fase 2 | Perbaiki bug P1 audit (`ERR-004` s/d `ERR-010`): Daily limit guard, Rupiah parser, `currentSavings` sync, receipt size, hapus dummy hutang, critique metrics, edit chat text | P1 | `TODO` | Regression unit/widget test tiap bug lulus 100% |
+| `T-009` | Fase 2 | Perbaiki bug P2 (`ERR-011`, `ERR-012`): konsistensi API URL, lengkapi PWA `manifest.json`, perketat `widget_test.dart` (tanpa ignore overflow) | P2 | `TODO` | `flutter analyze` 0 error & smoke test lulus ketat |
+| `T-010` | Fase 2 | Modularisasi bertahap `lib/main.dart` (hilangkan double-newline & dead duplicates, pisah ke `models/`, `services/`, `utils/`, `screens/`, `widgets/`) | P2 | `TODO` | `flutter analyze` bersih, semua test lulus, build web sukses |
+| `T-011` | Fase 3 | **[P1]** Guest Mode + Cloud Sync (Supabase Free Tier: Auth, PostgreSQL, RLS) & Backup/Restore File `.json` | P1 | `TODO` | Test migrasi Guest→Auth, conflict handling, export/import `.json` lulus |
+| `T-012` | Fase 3 | **[P2]** Smart AI v2 (Multi-transaksi dalam 1 chat + Auto-compress struk sisi client ~150KB + UI sumber provider AI) | P2 | `TODO` | Test ekstraksi multi-tx, kompresi image, & fallback parser lulus |
+| `T-013` | Fase 3 | **[P3]** Split Bill Nongkrong terintegrasi Hutang/Piutang + Tombol "Tandai Lunas" ke Wallet | P3 | `TODO` | Test perhitungan split (pajak/diskon) & konsistensi saldo wallet saat lunas |
+| `T-014` | Fase 3 | **[P4]** Transaksi Berulang & Pengingat Tagihan (Recurring & Bills) | P4 | `TODO` | Test jadwal bulanan (edge-case tgl 29–31) & anti-duplikasi eksekusi |
+| `T-015` | Fase 3 | **[P5]** Financial Health Score (0–100) & Monthly FinPal Wrapped (Shareable Card) | P5 | `TODO` | Test formula skor (termasuk user kosong/0 tx) & render widget card |
+| `T-016` | Fase 3 | **[P6]** Gamifikasi Retensi (Daily Tracking Streak & No-Spend Challenge) | P6 | `TODO` | Test perhitungan streak lintas hari & reset/completion challenge |
+| `T-017` | Fase 3 | **[P7]** Privacy & Security Upgrade (App PIN Lock 4–6 digit + Full Privacy Masking) | P7 | `TODO` | Test verifikasi PIN hash, lock/unlock flow, & masking nominal |
+| `T-018` | Fase 4 | Full Regression QA (Backend + Flutter Unit/Widget + E2E Browser Desktop & Mobile + PWA) | P0 | `TODO` | Seluruh test case `TEST_PLAN_AND_RESULTS.md` berstatus `PASS` |
+| `T-019` | Fase 4 | Security, Performance & Secret Audit sebelum Go-Live | P0 | `TODO` | 0 secret leaked, RLS verified, bundle & rate-limit terverifikasi |
+| `T-020` | Fase 4 | Push ke repo baru `FInPalWallet-v2`, Deploy Production ke Vercel & Live Smoke Test | P0 | `TODO` | Live URL Vercel aktif, `/api/health` 200 OK, E2E live flow sukses |

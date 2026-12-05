@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llama-3-2-11b-vision
+  namespace: default
+  labels:
+    app: llama-3-2-11b-vision-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llama-3-2-11b-vision-app
+  template:
+    metadata:
+      labels:
+        ai.gke.io/inference-server: vllm
+        ai.gke.io/model: Llama-3-2-11B-Vision-Instruct
+        app: llama-3-2-11b-vision-app
+    spec:
+      containers:
+      - name: inference-server
+        image: us-docker.pkg.dev/vertex-ai/vertex-vision-model-garden-dockers/pytorch-vllm-serve:20241112_0916_RC00_maas
+        imagePullPolicy: IfNotPresent
+        args:
+        - python
+        - -m
+        - vllm.entrypoints.api_server
+        - --host=0.0.0.0
+        - --port=7080
+        - --model=meta-llama/Llama-3.2-11B-Vision-Instruct
+        - --tensor-parallel-size=2
+        - --swap-space=16
+        - --gpu-memory-utilization=0.95
+        - --enforce-eager
+        - --max-num-seqs=12
+        - --limit_mm_per_prompt='image=1'
+        - --max-model-len=8192
+        - --enable-auto-tool-choice
+        - --tool-call-parser=vertex-llama-3
+        - --disable-log-stats
+        env:
+        - name: MODEL_ID
+          value: meta-llama/Llama-3.2-11B-Vision-Instruct
+        - name: DEPLOY_SOURCE
+          value: UI_NATIVE_MODEL
+        - name: HUGGING_FACE_HUB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: llama-3-2-11b-vision-secret
+              key: hf_api_token
+        resources:
+          requests:
+            cpu: "15"
+            memory: 58Gi
+            ephemeral-storage: 120Gi
+            nvidia.com/gpu: "2"
+          limits:
+            cpu: "15"
+            memory: 58Gi
+            ephemeral-storage: 120Gi
+            nvidia.com/gpu: "2"
+        volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+        ports:
+        - containerPort: 7080
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-l4
+      tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-3-2-11b-vision-service
+  namespace: default
+  labels:
+    app: llama-3-2-11b-vision-app
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 8000
+    targetPort: 7080
+    protocol: TCP
+  selector:
+    app: llama-3-2-11b-vision-app

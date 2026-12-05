@@ -1,0 +1,15 @@
+apiVersion: datadoghq.com/v1alpha1
+kind: DatadogAgentProfile
+metadata:
+  name: gpu-nodes
+  namespace: datadog
+spec:
+  profileAffinity:
+    profileNodeAffinity:
+      - key: cloud.google.com/gke-accelerator
+        operator: Exists
+  config:
+    features:
+      gpu:
+        enabled: true
+        patchCgroupPermissions: true  # Required for GKE

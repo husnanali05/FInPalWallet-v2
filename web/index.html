@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="description" content="FinPal Wallet — AI-powered Gen Z personal finance tracker. Track expenses, chat with your AI finance companion, and level up your money game.">
+  <meta name="keywords" content="finance tracker, AI, Gen Z, personal finance, expense tracker, savings">
+  <meta name="author" content="FinPal Wallet">
+
+  <!-- Open Graph / Social -->
+  <meta property="og:title" content="FinPal Wallet">
+  <meta property="og:description" content="AI-powered personal finance tracker for Gen Z">
+  <meta property="og:type" content="website">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FinPal Wallet">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>FinPal Wallet</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!-- Datadog RUM & Logs -->
+  <script type="text/javascript" src="https://www.datadoghq-browser-agent.com/us1/v6/datadog-logs.js"></script>
+  <script type="text/javascript" src="https://www.datadoghq-browser-agent.com/us1/v6/datadog-rum.js"></script>
+  <script>
+    window.DD_RUM && window.DD_RUM.init({
+      clientToken: 'pub6f41cc1ff828ea92457412a1ffd12718',
+      applicationId: '024a66dd-0403-4472-9523-dcbf6b3d12ab',
+      site: 'datadoghq.com',
+      service: 'finpal-app',
+      env: 'production',
+      version: '1.0.0',
+      sessionSampleRate: 100,
+      sessionReplaySampleRate: 100,
+      trackUserInteractions: true,
+      trackResources: true,
+      trackLongTasks: true,
+      defaultPrivacyLevel: 'allow',
+      // Inject distributed-tracing headers into backend calls so RUM resources
+      // link to the APM express trace (and the LLM Observability spans nested in it).
+      allowedTracingUrls: [
+        { match: function (url) { return url.startsWith(window.location.origin); }, propagatorTypes: ['datadog', 'tracecontext'] },
+        { match: 'http://localhost:3000', propagatorTypes: ['datadog', 'tracecontext'] },
+        { match: 'http://10.0.2.2:3000', propagatorTypes: ['datadog', 'tracecontext'] }
+      ],
+      traceSampleRate: 100
+    });
+    window.DD_RUM && window.DD_RUM.startSessionReplayRecording();
+    window.DD_LOGS && window.DD_LOGS.init({
+      clientToken: 'pub6f41cc1ff828ea92457412a1ffd12718',
+      site: 'datadoghq.com',
+      service: 'finpal-app',
+      env: 'production',
+      version: '1.0.0',
+      forwardErrorsToLogs: true,
+      sessionSampleRate: 100
+    });
+  </script>
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
