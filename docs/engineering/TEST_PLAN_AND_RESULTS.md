@@ -39,14 +39,22 @@ Dokumen ini menjadi sumber kebenaran (*Single Source of Truth*) untuk rencana pe
 
 ---
 
-### Fase 1 s/d Fase 4 — Rencana Test Case Mendatang
+### Fase 1 — Migrasi Serverless Vercel & 4-Tier AI Router
+
+| TC ID | Deskripsi Test | Langkah / Command | Expected Result | Actual Result | Status |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| `TC-101` | Penghapusan total Datadog & Slay Mode (`T-004`) | `grep -rn "datadog\|DD_RUM\|DD_LOGS\|slayMode\|slay_mode\|Slay ON\|Llama-3.2\|/api/llama" lib/ web/ api/ server.ts package.json pubspec.yaml` | 0 matches | `ZERO LEGACY MATCHES` (0 matches); `flutter analyze --no-pub` 0 error | `PASS` |
+| `TC-102` | Typecheck, Build Server & Live Smoke Test (`T-005`) | `npm run typecheck && npm run build`, lalu `PORT=3099 node dist/server.cjs` + `curl` ke `/api/health`, `/api/ai/chat`, `/api/ai/critique` | `tsc` 0 error, `dist/server.cjs` terbangun, 3 endpoint HTTP `200` | `tsc` 0 error, `dist/server.cjs` (41.4kb), `/api/health` 200 OK, `/api/ai/chat` 200 OK (`amount: 25000, category: Food`), `/api/ai/critique` 200 OK (3 tips) | `PASS` |
+| `TC-103` | 4-Tier AI Router Fallback (`T-006`) | `npm test` (`tests/backend/aiRouter.test.ts` & `parsers.test.ts`) | Tier 1→2 (`429`), Tier 1+2→3 (`500`/`429`), All fail→Tier 4 Regex, BYOK priority, & Rupiah parser lulus | `16/16` backend tests `PASS` (0 fail, ~179ms) | `PASS` |
+| `TC-104` | Rate Limiter, Validasi Input & CORS (`T-006`) | `npm test` (`tests/backend/rateLimiter.test.ts` & `apiHandlers.test.ts`) | `OPTIONS` 204, invalid message/image `400`, burst `429`, health tanpa leak secret | Semua test validasi, CORS, no-secret-leak, & `429` burst `PASS` | `PASS` |
+| `TC-105` | Flutter Widget & Analyzer Post-Fase 1 (`T-004`) | `flutter pub get && flutter analyze --no-pub && flutter test --no-pub` | 0 error, widget test lulus | 0 error, 0 warning (3 info `ERR-013` pending Fase 2), `flutter test` `1/1 passed` | `PASS` |
+
+---
+
+### Fase 2 s/d Fase 4 — Rencana Test Case Mendatang
 
 | TC ID | Fase | Deskripsi Test | Status |
 | :--- | :--- | :--- | :---: |
-| `TC-101` | Fase 1 | Verifikasi penghapusan total Datadog & Slay Mode (`grep` + UI check) | `TODO` |
-| `TC-102` | Fase 1 | Health check `/api/health` & CORS policy check | `TODO` |
-| `TC-103` | Fase 1 | 4-Tier AI Router fallback (Gemini → Groq → OpenRouter `:free` → Regex Parser) | `TODO` |
-| `TC-104` | Fase 1 | Rate limiter per-IP & validasi input server-side (anti open-proxy) | `TODO` |
 | `TC-201` | Fase 2 | Regression tests `ERR-004` s/d `ERR-012` (Daily limit, Rupiah parser, Savings sync, dll.) | `TODO` |
 | `TC-202` | Fase 2 | `flutter analyze` (0 errors) & strict `flutter test` (tanpa ignore overflow) | `TODO` |
 | `TC-301` | Fase 3 (P1) | Guest Mode → Supabase Login sync tanpa duplikasi + Backup/Restore `.json` | `TODO` |

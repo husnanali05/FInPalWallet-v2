@@ -14,7 +14,6 @@ dependencies:
   google_fonts: ^6.1.0
   intl: ^0.18.1
   speech_to_text: ^7.4.0
-  datadog_flutter_plugin: ^3.3.0
 
 dev_dependencies:
   flutter_test:

@@ -1,152 +1,87 @@
 /**
- * FinPal Wallet — Backend API Server
+ * FinPal Wallet v2 — Local & Portable Express Server
  *
- * Serves the Flutter web frontend and provides a proxy endpoint for Llama 3.2 Vision:
- *   POST /api/llama/chat — Llama 3.2 Vision proxy (receipt scanning & chat)
+ * Delegates API routes directly to the Vercel Serverless handlers in ./api
+ * and serves the compiled Flutter Web SPA from ./build/web.
  */
 
-import tracer from "dd-trace";
-tracer.init({
-  service: process.env.DD_SERVICE || "finpal-app",
-  env: process.env.DD_ENV || process.env.NODE_ENV || "production",
-  version: process.env.DD_VERSION || "1.0.0",
-  llmobs: {
-    mlApp: process.env.DD_LLMOBS_ML_APP || "finpal-app",
-  },
-});
-const llmobs = tracer.llmobs;
-
-import express, { Request, Response, NextFunction } from "express";
-import path from "path";
-import dotenv from "dotenv";
+import dotenv from 'dotenv';
+import express, { type Request, type Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import type { ApiRequest, ApiResponse } from './api/_lib/types';
+import chatHandler from './api/ai/chat';
+import critiqueHandler from './api/ai/critique';
+import receiptHandler from './api/ai/receipt';
+import healthHandler from './api/health';
 
 dotenv.config();
 
-// ─────────────────────────────────────────────────────────────────
-// Constants
-// ─────────────────────────────────────────────────────────────────
-
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
-// ─────────────────────────────────────────────────────────────────
-// Middleware
-// ─────────────────────────────────────────────────────────────────
+app.use(express.json({ limit: '6mb' }));
+app.use(express.urlencoded({ limit: '6mb', extended: true }));
 
-// CORS — allow all origins (acceptable for GKE internal LoadBalancer)
-app.use((req: Request, res: Response, next: NextFunction) => {
-  res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.header(
-    "Access-Control-Allow-Headers",
-    "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-datadog-origin, x-datadog-parent-id, x-datadog-sampling-priority, x-datadog-trace-id, traceparent, tracestate, b3, x-b3-traceid, x-b3-spanid, x-b3-parentspanid, x-b3-sampled"
-  );
-  if (req.method === "OPTIONS") {
-    res.sendStatus(200);
-    return;
-  }
-  next();
-});
-
-// Body parsing — high limit for base64 image payloads
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ limit: "50mb", extended: true }));
-
-// ─────────────────────────────────────────────────────────────────
-// Types
-// ─────────────────────────────────────────────────────────────────
-
-interface LlamaChatRequestBody {
-  messages?: Array<{ role: string; content: string | unknown }>;
-  [key: string]: unknown;
+function toApiRequest(req: Request): ApiRequest {
+  return {
+    method: req.method,
+    headers: req.headers as Record<string, string | string[] | undefined>,
+    body: req.body,
+    socket: req.socket,
+  };
 }
 
-// ─────────────────────────────────────────────────────────────────
-// Routes
-// ─────────────────────────────────────────────────────────────────
+function toApiResponse(res: Response): ApiResponse {
+  const wrapped: ApiResponse = {
+    status(code: number) {
+      res.status(code);
+      return wrapped;
+    },
+    json(body: unknown) {
+      res.json(body);
+    },
+    setHeader(name: string, value: string) {
+      res.setHeader(name, value);
+    },
+    end(body?: string) {
+      res.end(body);
+    },
+  };
+  return wrapped;
+}
 
-/**
- * POST /api/llama/chat
- * Proxies requests to the Llama 3.2 Vision service running inside GKE.
- * Bypasses browser CORS restrictions and adds Datadog LLM tracing.
- */
-app.post("/api/llama/chat", async (req: Request<{}, {}, LlamaChatRequestBody>, res: Response) => {
-  try {
-    const llamaUrl = process.env.LLAMA_URL || "http://localhost:8000";
-    const body = req.body;
-
-    const data = await llmobs.trace(
-      {
-        kind: "llm",
-        name: "llama-vision-chat",
-        modelName: "meta-llama/Llama-3.2-11B-Vision-Instruct",
-        modelProvider: "vllm",
-      },
-      async () => {
-        const response = await fetch(`${llamaUrl}/v1/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-
-        if (!response.ok) {
-          const errText = await response.text();
-          throw new Error(`Llama API Error: ${response.status} — ${errText}`);
-        }
-
-        const result = await response.json() as {
-          choices?: Array<{ message?: { role?: string; content?: string } }>;
-          usage?: { prompt_tokens?: number; completion_tokens?: number };
-        };
-
-        llmobs.annotate({
-          inputData: (body.messages ?? []).map((m) => ({
-            role: m.role || "user",
-            content: typeof m.content === "string" ? m.content : JSON.stringify(m.content),
-          })),
-          outputData: {
-            role: result.choices?.[0]?.message?.role || "assistant",
-            content: result.choices?.[0]?.message?.content || "",
-          },
-          metrics: {
-            inputTokens: result.usage?.prompt_tokens || 0,
-            outputTokens: result.usage?.completion_tokens || 0,
-          },
-        });
-
-        return result;
-      }
-    );
-
-    res.json(data);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to reach Llama service. 💀";
-    console.error("Llama proxy error:", error);
-    res.status(500).json({ error: message });
-  }
+app.all('/api/health', async (req: Request, res: Response) => {
+  await healthHandler(toApiRequest(req), toApiResponse(res));
 });
 
-// ─────────────────────────────────────────────────────────────────
-// Static Assets — Flutter Web
-// ─────────────────────────────────────────────────────────────────
+app.all('/api/ai/chat', async (req: Request, res: Response) => {
+  await chatHandler(toApiRequest(req), toApiResponse(res));
+});
 
-async function startServer(): Promise<void> {
-  const flutterWebPath = path.join(process.cwd(), "build/web");
+app.all('/api/ai/receipt', async (req: Request, res: Response) => {
+  await receiptHandler(toApiRequest(req), toApiResponse(res));
+});
 
+app.all('/api/ai/critique', async (req: Request, res: Response) => {
+  await critiqueHandler(toApiRequest(req), toApiResponse(res));
+});
+
+const flutterWebPath = path.join(process.cwd(), 'build/web');
+if (fs.existsSync(flutterWebPath)) {
   app.use(express.static(flutterWebPath));
-
-  // SPA fallback — all unmatched routes serve index.html
-  app.get("*", (_req: Request, res: Response) => {
-    res.sendFile(path.join(flutterWebPath, "index.html"));
+  app.get('*', (_req: Request, res: Response) => {
+    res.sendFile(path.join(flutterWebPath, 'index.html'));
   });
-
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[FinPal Wallet] Server listening on http://0.0.0.0:${PORT}`);
-    console.log(`[FinPal Wallet] LLM Observability: ${process.env.DD_LLMOBS_ENABLED === "true" ? "enabled" : "disabled"}`);
+} else {
+  app.get('/', (_req: Request, res: Response) => {
+    res.status(200).json({
+      status: 'api-only',
+      message: 'Flutter Web build not found at build/web. Run "flutter build web" to serve UI.',
+    });
   });
 }
 
-startServer().catch((err: unknown) => {
-  console.error("Server initialization error:", err);
-  process.exit(1);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[FInPalWallet-v2] Server listening on http://0.0.0.0:${PORT}`);
 });

@@ -1,16 +1,17 @@
 {
   "name": "finpal-backend",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/backend/*.test.ts",
     "build": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist build/web"
   },
   "dependencies": {
-    "dd-trace": "^5.32.0",
     "dotenv": "^17.2.3",
     "express": "^4.21.2"
   },

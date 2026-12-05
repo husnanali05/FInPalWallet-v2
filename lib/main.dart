@@ -1248,8 +1248,6 @@ class _MainChassisState extends State<MainChassis>
 
   double currentSavings = 0.0;
 
-  bool slayMode = false;
-
   double dailySpendingGoal = 0.0;
 
   double warningThresholdPercent = 80;
@@ -1671,8 +1669,6 @@ class _MainChassisState extends State<MainChassis>
       currentSavings =
 
           prefs.getDouble('finpal_current_savings') ?? 0.0;
-
-      slayMode = prefs.getBool('finpal_slay_mode') ?? false;
 
       dailySpendingGoal =
 
@@ -3099,22 +3095,7 @@ class _MainChassisState extends State<MainChassis>
 
   Future<Map<String, dynamic>> _callProcessEndpoint(
       String prompt, String? fullDataUri) async {
-    String effectivePrompt = prompt;
-
-    if (fullDataUri != null && fullDataUri.isNotEmpty) {
-      // User uploaded a receipt/photo
-      if (prompt.isEmpty || prompt.startsWith('Processed receipt:')) {
-        // No text provided alongside the image — ask Llama Vision to extract everything
-        effectivePrompt =
-            'Analyze this receipt/struk image and extract the transaction details (date, category, amount, description). If the total amount is visible, extract it and set the type to "expense". If you cannot find the amount, set it to 0.';
-      } else {
-        // User provided text + image
-        effectivePrompt =
-            '$prompt. Please analyze the attached receipt/struk image to verify or extract the details (date, category, amount, description).';
-      }
-    }
-
-    return await _queryLlamaDirectly(effectivePrompt, imageUrl: fullDataUri);
+    return await _queryAiBackend(prompt, imageUrl: fullDataUri);
   }
 
 
@@ -3227,7 +3208,7 @@ class _MainChassisState extends State<MainChassis>
     required double savingsTarget,
     required int daysSinceLastSaving,
   }) async {
-    return await _queryLlamaCritiqueDirectly(
+    return await _queryAiCritiqueBackend(
       topCategory: topCategory,
       topCategoryAmount: topCategoryAmount,
       totalExpenses: totalExpenses,
@@ -3240,218 +3221,88 @@ class _MainChassisState extends State<MainChassis>
 
 
   // ==========================================
-  // LLAMA 3.2 API — via Express proxy /api/llama/chat
-  // (Avoids browser CORS when running as Flutter web)
+  // 4-TIER RESILIENT AI BACKEND GATEWAY
+  // (Server-side prompts & multi-provider fallback)
   // ==========================================
 
-  Future<Map<String, dynamic>> _queryLlamaDirectly(String userText, {String? imageUrl}) async {
+  Future<Map<String, dynamic>> _queryAiBackend(String userText, {String? imageUrl}) async {
     final String baseUrl = Uri.base.origin.startsWith('http') ? Uri.base.origin : 'http://localhost:3000';
-    final String llamaUrl = '$baseUrl/api/llama/chat';
-    const modelName = 'meta-llama/Llama-3.2-11B-Vision-Instruct';
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final bool hasImage = imageUrl != null && imageUrl.isNotEmpty;
+    final String endpoint = hasImage ? '$baseUrl/api/ai/receipt' : '$baseUrl/api/ai/chat';
 
-    // English system prompt — Llama 3.2 vision follows instructions better
-    final systemPrompt = slayMode
-        ? '''You are FIN-PAL in SLAY MODE — a savage, sarcastic Gen Z finance assistant.
-
-You MUST ALWAYS respond with ONLY a valid JSON object. No extra text before or after JSON.
-
-JSON format (all fields required):
-{"date":"YYYY-MM-DD","category":"Food","amount":0,"description":"","type":"expense","slangExplanation":"","reply":""}
-
-Rules:
-- If user mentions spending/income or uploads a receipt: extract the transaction details.
-  - "75k" = 75000, "200k" = 200000, "1.5jt" = 1500000, "30ribu" = 30000
-  - category must be one of: Food, Fashion, Entertainment, Transport, Tech, Shopping, Income, Others
-  - type = "expense" for spending, "income" for money received
-- If just chatting (no transaction/amount and no receipt): set amount to 0, category to "Others"
-- reply and slangExplanation must be written in savage sarcastic Indonesian Gen-Z Indoglish (mix EN+ID slang)
-- Today's date is $today
-
-Example 1 — Transaction:
-User: "jajan sate 75k"
-Response: {"date":"$today","category":"Food","amount":75000,"description":"Sate snack","type":"expense","slangExplanation":"75k demi sate? Bestie sedang menjalankan glowing but bankrupt era 💀","reply":"OMG 75k buat sate lagi bestie? Pocket literally screaming. Tapi sate hits different sih! 🍢💸"}
-
-Example 2 — Income:
-User: "dapat gaji 5jt"
-Response: {"date":"$today","category":"Income","amount":5000000,"description":"Monthly salary","type":"income","slangExplanation":"Finally cuan masuk! Tapi jangan langsung dihabisin ya bestie 💀","reply":"Gaskeun! 5jt masuk, jangan sampai habis dalam 3 hari ya bestie! 📈💅"}
-
-Example 3 — Chat only:
-User: "halo"
-Response: {"date":"$today","category":"Others","amount":0,"description":"Chat","type":"expense","slangExplanation":"User cuma mau ngobrol, financially surviving we hope 💀","reply":"Haloo bestie! Mau cerita pengeluaran hari ini? Jangan sampe lupa catat ya, financial glow up dimulai dari sini! 💸✨"}'''
-        : '''You are FIN-PAL — a friendly, witty Gen Z personal finance assistant.
-
-You MUST ALWAYS respond with ONLY a valid JSON object. No extra text before or after JSON.
-
-JSON format (all fields required):
-{"date":"YYYY-MM-DD","category":"Food","amount":0,"description":"","type":"expense","slangExplanation":"","reply":""}
-
-Rules:
-- If user mentions spending/income or uploads a receipt: extract the transaction details.
-  - "75k" = 75000, "200k" = 200000, "1.5jt" = 1500000, "30ribu" = 30000
-  - category must be one of: Food, Fashion, Entertainment, Transport, Tech, Shopping, Income, Others
-  - type = "expense" for spending, "income" for money received
-- If just chatting (no transaction/amount and no receipt): set amount to 0, category to "Others"
-- reply and slangExplanation must be encouraging and fun in Indonesian Gen-Z Indoglish (mix EN+ID slang)
-- Today's date is $today
-
-Example 1 — Transaction:
-User: "jajan sate 75k"
-Response: {"date":"$today","category":"Food","amount":75000,"description":"Sate snack","type":"expense","slangExplanation":"75k buat sate, worth it banget sih! Sate always hits different 🔥","reply":"Sate 75k? Lowkey pricey tapi sate hits different! 🍢🔥 Udah dicatat ya bestie!"}
-
-Example 2 — Income:
-User: "dapat gaji 5jt"
-Response: {"date":"$today","category":"Income","amount":5000000,"description":"Monthly salary","type":"income","slangExplanation":"Cuan masuk bestie! Time to save some of it 📈","reply":"Yayyy gaji 5jt masuk! 🎉 Jangan lupa sisihkan buat tabungan ya bestie! 💰✨"}
-
-Example 3 — Chat only:
-User: "halo"
-Response: {"date":"$today","category":"Others","amount":0,"description":"Chat","type":"expense","slangExplanation":"User mau ngobrol dulu, ayo cerita pengeluaran hari ini!","reply":"Halooo bestie! Mau catat pengeluaran hari ini? Ketik aja kayak jajan sate 75k atau flexing kemeja 200k! 💸💅"}''';
-
-    // mllama (Llama 3.2 Vision) requires image to be the VERY FIRST token
-    // in the entire context — even before any system message text.
-    // When an image is present: merge system instructions into user message
-    // (image first, then combined system+user text).
-    // When no image: use the normal system message + user message structure.
-    final List<Map<String, dynamic>> messagesList;
-
-    if (imageUrl != null && imageUrl.isNotEmpty) {
-      // Vision mode: image MUST lead everything — no separate system message
-      // CRITICAL: be very explicit about JSON-only output for vision
-      final visionInstructions = slayMode
-          ? '''CRITICAL INSTRUCTION: You MUST respond with ONLY a valid JSON object. No markdown, no explanation, no text outside the JSON.
-
-JSON format (all fields required, respond with ONLY this JSON):
-{"date":"YYYY-MM-DD","category":"Food","amount":0,"description":"","type":"expense","slangExplanation":"","reply":""}
-
-Look at this receipt/struk image carefully and extract:
-- date: transaction date from receipt (format YYYY-MM-DD, today=$today if not visible)
-- category: one of Food, Fashion, Entertainment, Transport, Tech, Shopping, Income, Others
-- amount: total amount paid (e.g., total belanja, total bayar, grand total, net amount, total bayar, or total nominal) in rupiah as a NUMBER. Do not include currency symbols, spaces, or periods/commas. E.g., if total is Rp 2.292.000, you must output 2292000. If there are multiple prices and you are not sure which is the final total, extract the largest price or the sum of item prices. If no amount is visible, set it to 0.
-- description: what was purchased (standardize and translate to a short clean name, e.g. "SIHOO Office Chair B100 PRO" or "Sate snack")
-- type: "expense" for purchases, "income" for income
-- slangExplanation: savage Gen-Z Indoglish roast about this spending 💀
-- reply: savage sarcastic reply to user in Indoglish Gen-Z slang
-
-User message: $userText
-
-ONLY RESPOND WITH THE JSON OBJECT:'''
-          : '''CRITICAL INSTRUCTION: You MUST respond with ONLY a valid JSON object. No markdown, no explanation, no text outside the JSON.
-
-JSON format (all fields required, respond with ONLY this JSON):
-{"date":"YYYY-MM-DD","category":"Food","amount":0,"description":"","type":"expense","slangExplanation":"","reply":""}
-
-Look at this receipt/struk image carefully and extract:
-- date: transaction date from receipt (format YYYY-MM-DD, today=$today if not visible)
-- category: one of Food, Fashion, Entertainment, Transport, Tech, Shopping, Income, Others
-- amount: total amount paid (e.g., total belanja, total bayar, grand total, net amount, total bayar, or total nominal) in rupiah as a NUMBER. Do not include currency symbols, spaces, or periods/commas. E.g., if total is Rp 2.292.000, you must output 2292000. If there are multiple prices and you are not sure which is the final total, extract the largest price or the sum of item prices. If no amount is visible, set it to 0.
-- description: what was purchased (standardize and translate to a short clean name, e.g. "SIHOO Office Chair B100 PRO" or "Sate snack")
-- type: "expense" for purchases, "income" for income
-- slangExplanation: fun Gen-Z Indoglish comment about this spending 💸
-- reply: friendly encouraging reply to user in Indoglish Gen-Z slang
-
-User message: $userText
-
-ONLY RESPOND WITH THE JSON OBJECT:''';
-      messagesList = [
-        {
-          'role': 'user',
-          'content': [
-            {
-              'type': 'image_url',
-              'image_url': {
-                'url': imageUrl,
-              }
-            },
-            {'type': 'text', 'text': visionInstructions},
-          ]
-        }
-      ];
+    final Map<String, dynamic> payload;
+    if (hasImage) {
+      payload = {
+        'message': userText,
+        'imageDataUrl': imageUrl,
+        'today': today,
+        'language': _appLanguage,
+        'currency': _appCurrency,
+      };
     } else {
-      // Text-only mode: normal system + historical context + user message
-      messagesList = [
-        {'role': 'system', 'content': systemPrompt},
-      ];
-      
-      // Add context from last 6 messages (to give AI memory)
       final recentMessages = messages.reversed.take(6).toList().reversed;
-      for (var m in recentMessages) {
-        messagesList.add({
-          'role': m.sender == 'user' ? 'user' : 'assistant',
-          'content': m.text
-        });
-      }
-      
-      messagesList.add({'role': 'user', 'content': userText});
+      payload = {
+        'message': userText,
+        'history': recentMessages
+            .map((m) => {
+                  'role': m.sender == 'user' ? 'user' : 'assistant',
+                  'content': m.text,
+                })
+            .toList(),
+        'today': today,
+        'language': _appLanguage,
+        'currency': _appCurrency,
+      };
     }
-
-    final body = jsonEncode({
-      'model': modelName,
-      'messages': messagesList,
-      'max_tokens': 500,
-      'temperature': 0.3, // lower temp for more consistent JSON output
-    });
 
     final res = await http
-        .post(Uri.parse(llamaUrl),
-            headers: {'Content-Type': 'application/json'}, body: body)
-        .timeout(const Duration(seconds: 90)); // vision model needs more time
+        .post(
+          Uri.parse(endpoint),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 25));
 
     if (res.statusCode != 200) {
-      final errBody = res.body.length > 500 ? res.body.substring(0, 500) : res.body;
-      throw Exception('Llama API Error: ${res.statusCode} — $errBody');
+      String errMsg = 'AI API Error (${res.statusCode})';
+      try {
+        final errJson = jsonDecode(res.body) as Map<String, dynamic>;
+        if (errJson['error'] != null) {
+          errMsg = errJson['error'].toString();
+        }
+      } catch (_) {}
+      throw Exception(errMsg);
     }
 
-    final data = jsonDecode(res.body);
-    final rawText = (data['choices'][0]['message']['content'] as String).trim();
+    final parsed = jsonDecode(res.body) as Map<String, dynamic>;
+    final rawAmount = parsed['amount'];
+    double parsedAmount = 0;
+    if (rawAmount is num) {
+      parsedAmount = rawAmount.toDouble();
+    } else if (rawAmount is String) {
+      parsedAmount = double.tryParse(rawAmount.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+    }
 
-    try {
-      final jsonStart = rawText.indexOf('{');
-      final jsonEnd = rawText.lastIndexOf('}');
-      if (jsonStart != -1 && jsonEnd != -1) {
-        final jsonStr = rawText.substring(jsonStart, jsonEnd + 1);
-        final parsed = jsonDecode(jsonStr) as Map<String, dynamic>;
-        // Normalize amount — could come as string e.g. "75000" or num 75000
-        final rawAmount = parsed['amount'];
-        double parsedAmount = 0;
-        if (rawAmount is num) {
-          parsedAmount = rawAmount.toDouble();
-        } else if (rawAmount is String) {
-          parsedAmount = double.tryParse(rawAmount.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
-        }
-        return {
-          'date': parsed['date'] ?? today,
-          'category': parsed['category'] ?? 'Others',
-          'amount': parsedAmount,
-          'description': parsed['description'] ?? '',
-          'type': parsed['type'] ?? 'expense',
-          'slangExplanation': parsed['slangExplanation'] ?? '',
-          // Fix: treat empty string as missing → use a default friendly reply
-          'reply': (parsed['reply'] != null && (parsed['reply'] as String).trim().isNotEmpty)
-              ? parsed['reply'] as String
-              : (parsedAmount > 0
-                  ? '${parsed['description'] ?? 'Transaksi'} sebesar ${parsed['category'] ?? ''} udah dicatat bestie! 🎉'
-                  : (imageUrl != null && imageUrl.isNotEmpty
-                      ? 'Duh bestie, aku ga berhasil baca nominal di struknya secara otomatis 💀 Tapi tenang, struknya udah terlampir di bawah! Klik tombol Edit buat isi nominalnya sendiri ya! ✏💸'
-                      : 'Halo bestie! Mau catat pengeluaran hari ini? Ketik aja kayak "jajan sate 75k" 💸')),
-        };
-      }
-    } catch (_) {}
-
-    // Fallback: return as plain chat reply
     return {
-      'date': today,
-      'category': 'Others',
-      'amount': 0,
-      'description': '',
-      'type': 'expense',
-      'slangExplanation': '',
-      'reply': rawText.trim().isEmpty 
-          ? "Oops bestie, gambarnya ga kebaca! 💀 Mungkin kebesaran atau sistem lagi lag, coba kirim ulang ya! 😭" 
-          : rawText,
+      'date': parsed['date'] ?? today,
+      'category': parsed['category'] ?? 'Others',
+      'amount': parsedAmount,
+      'description': parsed['description'] ?? '',
+      'type': parsed['type'] ?? 'expense',
+      'slangExplanation': parsed['slangExplanation'] ?? '',
+      'reply': (parsed['reply'] != null && parsed['reply'].toString().trim().isNotEmpty)
+          ? parsed['reply'].toString()
+          : (parsedAmount > 0
+              ? '${parsed['description'] ?? 'Transaksi'} (${parsed['category'] ?? 'Others'}) udah dicatat! 🎉'
+              : (hasImage
+                  ? 'Struknya udah terlampir di bawah! Klik tombol Edit buat cek atau isi nominalnya ya! ✏💸'
+                  : 'Halo bestie! Mau catat pengeluaran hari ini? Ketik aja kayak "jajan sate 75k" 💸')),
+      'meta': parsed['meta'],
     };
   }
 
-  Future<Map<String, dynamic>> _queryLlamaCritiqueDirectly({
+  Future<Map<String, dynamic>> _queryAiCritiqueBackend({
     required String topCategory,
     required double topCategoryAmount,
     required double totalExpenses,
@@ -3460,73 +3311,40 @@ ONLY RESPOND WITH THE JSON OBJECT:''';
     required int daysSinceLastSaving,
   }) async {
     final String baseUrl = Uri.base.origin.startsWith('http') ? Uri.base.origin : 'http://localhost:3000';
-    final String llamaUrl = '$baseUrl/api/llama/chat';
-    const modelName = 'meta-llama/Llama-3.2-11B-Vision-Instruct';
-
-    final systemPrompt = slayMode
-        ? '''You are FIN-PAL SLAY MODE — a savage, sarcastic Gen Z finance coach.
-Respond ONLY with a valid JSON object, no extra text.
-JSON format: {"critiques":["savage roast 1","savage roast 2","savage roast 3"]}
-Write critiques in Indonesian Gen-Z slang (Indoglish). Be brutal, funny, and direct.
-Example response: {"critiques":["Top spend di Food? Literally sedekah ke GoFood every day bestie 💀","Savings segitu doang? Poverty era speedrun unlocked 📉","Masih jauh dari target, is everything okay at home? 😭💸"]}'''
-        : '''You are FIN-PAL — a friendly, witty Gen Z finance coach.
-Respond ONLY with a valid JSON object, no extra text.
-JSON format: {"critiques":["advice 1","advice 2","advice 3"]}
-Write advice in encouraging Indonesian Gen-Z slang (Indoglish). Be supportive, funny, and helpful.
-Example response: {"critiques":["Food jadi top spending? Coba meal prep biar lebih hemat bestie! 🍱✨","Tabungan lagi growing, keep it up! Financial glow up incoming 📈💅","Target tabungan masih bisa dicapai kalau konsisten, stay menolak miskin! 💪"]}''';
-
-    final promptText =
-        'Financial data to analyze: Top spending category: $topCategory '
-        '(Rp ${topCategoryAmount.toStringAsFixed(0)}), '
-        'Total expenses: Rp ${totalExpenses.toStringAsFixed(0)}, '
-        'Current savings: Rp ${totalSavings.toStringAsFixed(0)} '
-        '(Savings target: Rp ${savingsTarget.toStringAsFixed(0)}). '
-        'Give exactly 3 ${slayMode ? "savage roasts" : "financial advice tips"} '
-        'in the critiques JSON array.';
-
-    final body = jsonEncode({
-      'model': modelName,
-      'messages': [
-        {'role': 'system', 'content': systemPrompt},
-        {'role': 'user', 'content': promptText},
-      ],
-      'max_tokens': 350,
-      'temperature': 0.5,
-    });
+    final String critiqueUrl = '$baseUrl/api/ai/critique';
 
     final res = await http
-        .post(Uri.parse(llamaUrl),
-            headers: {'Content-Type': 'application/json'}, body: body)
-        .timeout(const Duration(seconds: 30));
+        .post(
+          Uri.parse(critiqueUrl),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'topCategory': topCategory,
+            'topCategoryAmount': topCategoryAmount,
+            'totalExpenses': totalExpenses,
+            'totalSavings': totalSavings,
+            'savingsTarget': savingsTarget,
+            'daysSinceLastSaving': daysSinceLastSaving,
+            'language': _appLanguage,
+            'currency': _appCurrency,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
 
     if (res.statusCode != 200) {
-      throw Exception('Llama Critique Error: ${res.statusCode}');
+      throw Exception('AI Critique Error: ${res.statusCode}');
     }
 
-    final data = jsonDecode(res.body);
-    final rawText = (data['choices'][0]['message']['content'] as String).trim();
+    final parsed = jsonDecode(res.body) as Map<String, dynamic>;
+    if (parsed['critiques'] is List && (parsed['critiques'] as List).isNotEmpty) {
+      return parsed;
+    }
 
-    try {
-      final jsonStart = rawText.indexOf('{');
-      final jsonEnd = rawText.lastIndexOf('}');
-      if (jsonStart != -1 && jsonEnd != -1) {
-        final parsed = jsonDecode(rawText.substring(jsonStart, jsonEnd + 1)) as Map<String, dynamic>;
-        if (parsed['critiques'] is List && (parsed['critiques'] as List).isNotEmpty) {
-          return parsed;
-        }
-      }
-    } catch (_) {}
-
-    // Fallback: split plain text into 3 lines
-    final lines = rawText.split('\n').where((l) => l.trim().isNotEmpty).take(3).toList();
     return {
-      'critiques': lines.isNotEmpty
-          ? lines
-          : [
-              slayMode ? 'Keuangan lo literally crying right now 💀' : 'Keep tracking pengeluaran kamu bestie! 💪',
-              slayMode ? 'Savings? What savings? 😭' : 'Sedikit demi sedikit, lama-lama jadi bukit! 🏔️✨',
-              slayMode ? 'Financial glow up? More like financial blow up 💸' : 'Stay konsisten, financial glow up incoming! 📈💅',
-            ]
+      'critiques': [
+        'Keep tracking pengeluaran kamu biar cashflow makin rapi! 💪',
+        'Sedikit demi sedikit, lama-lama jadi bukit! 🏔️✨',
+        'Stay konsisten, financial glow up incoming! 📈✨',
+      ]
     };
   }
 
@@ -8183,7 +8001,7 @@ Example response: {"critiques":["Food jadi top spending? Coba meal prep biar leb
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'Slang Companion',
+                        'AI Finance Companion',
                         style: GoogleFonts.outfit(
                           color: colors.text,
                           fontSize: 14,
@@ -8198,41 +8016,6 @@ Example response: {"critiques":["Food jadi top spending? Coba meal prep biar leb
                   ),
                   elevation: 0,
                   actions: [
-                    GestureDetector(
-                      onTap: () {
-                        setSheetState(() => slayMode = !slayMode);
-                        _savePreference('finpal_slay_mode', slayMode);
-                      },
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          margin: const EdgeInsets.only(right: 12),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: slayMode ? const Color(0xFFFF4747).withValues(alpha: 0.15) : colors.border.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: slayMode ? const Color(0xFFFF4747).withValues(alpha: 0.5) : Colors.transparent,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(slayMode ? '🔥' : '😇', style: const TextStyle(fontSize: 12)),
-                              const SizedBox(width: 4),
-                              Text(
-                                slayMode ? 'Slay ON' : 'Friendly',
-                                style: GoogleFonts.outfit(
-                                  color: slayMode ? const Color(0xFFFF4747) : colors.textMuted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                     IconButton(
                       icon: Icon(Icons.delete_sweep_outlined, color: colors.textSub, size: 20),
                       tooltip: 'Clear Chat',
