@@ -4,6 +4,8 @@
 /// ```dart
 /// import 'package:gen_z_personal_finance_tracker/models/models.dart';
 /// ```
+library;
+
 export 'transaction.dart';
 export 'chat_message.dart';
 export 'account.dart';

@@ -17,17 +17,18 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 | `ERR-001` | 2026-12-04 | Infrastruktur & AI | `P0` | Ketergantungan GKE NVIDIA L4 GPU Llama 3.2 + Datadog berbayar | `Fixed / Verified` |
 | `ERR-002` | 2026-12-04 | Backend (`server.ts`) | `P0` | Hardcoded `PORT = 3000`, tanpa `/api/health`, tanpa rate-limit, CORS `*` | `Fixed / Verified` |
 | `ERR-003` | 2026-12-04 | Keamanan & AI Proxy | `P0` | `.env` ter-track di repo asal & system prompt dikirim dari frontend | `Fixed / Verified` |
-| `ERR-004` | 2026-12-04 | Budget Alert | `P1` | False alarm Daily Limit saat `dailyLimit == 0.0` | `Open` |
-| `ERR-005` | 2026-12-04 | AI Amount Parser | `P1` | Regex parsing Rupiah salah membaca pemisah ribuan titik (`.`) sebagai desimal | `Open` |
-| `ERR-006` | 2026-12-04 | State Tabungan | `P1` | `currentSavings` tidak sinkron saat update/hapus transaksi | `Open` |
-| `ERR-007` | 2026-12-04 | Storage (`SharedPreferences`) | `P1` | Base64 penuh `receiptUrl` disimpan di `finpal_txs` (risiko `QuotaExceededError` 5MB) | `Open` |
-| `ERR-008` | 2026-12-04 | Hutang/Piutang | `P1` | Data dummy hardcoded (`Budi`, `Ani`, `Candra`) muncul untuk semua user baru | `Open` |
-| `ERR-009` | 2026-12-04 | AI Critique Metrics | `P1` | Inkonsistensi periode data & `daysSinceLastSaving` hardcoded `99` | `Open` |
-| `ERR-010` | 2026-12-04 | Chat UI | `P1` | Klik Edit pending transaction menimpa `_chatController.text` | `Open` |
-| `ERR-011` | 2026-12-04 | Config & PWA | `P2` | `baseServerUrl` diabaikan API & `web/manifest.json` masih template default | `Open` |
-| `ERR-012` | 2026-12-04 | Maintainability & Tests | `P2` | Monolith `lib/main.dart` (37.788 baris, dead duplicates) & smoke test abaikan overflow | `Open` |
-| `ERR-013` | 2026-12-05 | Baseline Toolchain Check | `P3` | `flutter analyze` temukan 3 info lint; `npm audit` sisa 2 moderate (`qs` via `express` 4.x) setelah `dd-trace` dihapus & `npm audit fix` | `Open (Partial Fixed)` |
+| `ERR-004` | 2026-12-04 | Budget Alert | `P1` | False alarm Daily Limit saat `dailyLimit == 0.0` | `Fixed / Verified` |
+| `ERR-005` | 2026-12-04 | AI Amount Parser | `P1` | Regex parsing Rupiah salah membaca pemisah ribuan titik (`.`) sebagai desimal | `Fixed / Verified` |
+| `ERR-006` | 2026-12-04 | State Tabungan | `P1` | `currentSavings` tidak sinkron saat update/hapus transaksi | `Fixed / Verified` |
+| `ERR-007` | 2026-12-04 | Storage (`SharedPreferences`) | `P1` | Base64 penuh `receiptUrl` disimpan di `finpal_txs` (risiko `QuotaExceededError` 5MB) | `Fixed / Verified` |
+| `ERR-008` | 2026-12-04 | Hutang/Piutang | `P1` | Data dummy hardcoded (`Budi`, `Ani`, `Candra`) muncul untuk semua user baru | `Fixed / Verified` |
+| `ERR-009` | 2026-12-04 | AI Critique Metrics | `P1` | Inkonsistensi periode data & `daysSinceLastSaving` hardcoded `99` | `Fixed / Verified` |
+| `ERR-010` | 2026-12-04 | Chat UI | `P1` | Klik Edit pending transaction menimpa `_chatController.text` | `Fixed / Verified` |
+| `ERR-011` | 2026-12-04 | Config & PWA | `P2` | `baseServerUrl` diabaikan API & `web/manifest.json` masih template default | `Fixed / Verified` |
+| `ERR-012` | 2026-12-04 | Maintainability & Tests | `P2` | Monolith `lib/main.dart` (37.788 baris, dead duplicates) & smoke test abaikan overflow | `Fixed / Verified` |
+| `ERR-013` | 2026-12-05 | Baseline Toolchain Check | `P3` | `flutter analyze` temukan 3 info lint; `npm audit` sisa 2 moderate (`qs` via `express` 4.x) | `Open (NPM Moderate Only)` |
 | `ERR-014` | 2026-12-05 | CI Pipeline (`ci.yml`) | `P3` | `flutter analyze` exit code 1 pada `info` issues (sebelum Fase 2 membersihkan `ERR-013`) | `Fixed / Verified` |
+| `ERR-015` | 2026-12-06 | UI Layout (`lib/main.dart`) | `P1` | 3 `RenderFlex` overflow (11px TopBar, 1.3px BottomAppBar, 21px Home Header) tersembunyi sebelumnya | `Fixed / Verified` |
 
 ---
 
@@ -55,76 +56,76 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 - **Regression Test:** `git ls-files .env` kosong; `tests/backend/apiHandlers.test.ts` menguji penolakan payload ilegal (`400`) & proteksi secret di `/api/health`.
 
 ### `ERR-004` — False Alarm "Daily Limit Exceeded" saat `dailyLimit == 0.0`
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008`) | **Severity:** `P1` | **Status:** `Open`
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
 - **Gejala:** User baru yang belum mengatur `dailyLimit` (`0.0`) langsung menerima banner peringatan `"🚨 Daily limit exceeded! Spent X of 0 limit."` pada pengeluaran pertama.
-- **Root Cause Analysis:** Di `lib/main.dart:2642-2664`, kondisi `if (todayExpenses > dailyLimit)` dan `else if (todayExpenses > dailySpendingGoal)` tidak memeriksa apakah limit/goal bernilai `> 0`.
-- **Solusi Terencana:** Tambahkan guard `if (dailyLimit > 0 && todayExpenses > dailyLimit)` dan `if (dailySpendingGoal > 0 && ...)`.
-- **Regression Test:** Unit test `_evaluateSpendingAlert(todayExpenses: 50000, dailyLimit: 0, dailySpendingGoal: 0)` mengembalikan `null` (tanpa alert).
+- **Root Cause Analysis:** Di `lib/main.dart`, kondisi `if (todayExpenses > dailyLimit)` dan `else if (todayExpenses > dailySpendingGoal)` tidak memeriksa apakah limit/goal bernilai `> 0`.
+- **Solusi Terimplementasi:** Diekstrak ke `SpendingAlertEvaluator.evaluate(...)` (`lib/utils/finance_calculators.dart`) dengan guard `dailyLimit > 0` dan `dailySpendingGoal > 0`.
+- **Regression Test:** `test/finance_calculators_test.dart` (`SpendingAlertEvaluator` — 3/3 PASS).
 
 ### `ERR-005` — Salah Parse Nominal Rupiah dari Output AI (`75.000` menjadi `75`)
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008`) | **Severity:** `P1` | **Status:** `Open`
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
 - **Gejala:** Jika AI atau teks struk mengembalikan string format Rupiah Indonesia seperti `"75.000"` atau `"1.500.000"`, nominal terbaca `75.0` atau `0.0`.
-- **Root Cause Analysis:** `lib/main.dart:3419` menjalankan `rawAmount.replaceAll(RegExp(r'[^0-9.]'), '')` sehingga tanda titik pemisah ribuan Indonesia diperlakukan sebagai koma desimal oleh `double.tryParse`, atau gagal parse bila titik muncul lebih dari sekali.
-- **Solusi Terencana:** Implementasikan `parseRupiahAmount(dynamic raw)` terpusat yang menangani format Indonesia (`75.000`, `Rp 1.500.000`, `75k`, `1.5jt`, `30rb`) serta desimal valid (`75000.50`).
-- **Regression Test:** Unit test matrix untuk `"75.000"`, `"1.500.000"`, `"Rp 25.000,00"`, `"75k"`, `"1.5jt"`, `"25000.0"`, dan input invalid.
+- **Root Cause Analysis:** Kode lama menjalankan `replaceAll(RegExp(r'[^0-9.]'), '')` sehingga tanda titik pemisah ribuan Indonesia diperlakukan sebagai koma desimal oleh `double.tryParse`.
+- **Solusi Terimplementasi:** Dibuat `parseRupiahAmount(dynamic raw)` (`lib/utils/amount_parser.dart`) dan diintegrasikan ke `AiService` (`lib/services/ai_service.dart`) serta dialog edit transaksi.
+- **Regression Test:** `test/amount_parser_test.dart` & `test/ai_service_test.dart` (PASS).
 
 ### `ERR-006` — `currentSavings` Tidak Sinkron saat Edit atau Hapus Transaksi
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008`) | **Severity:** `P1` | **Status:** `Open`
-- **Gejala:** Menambah pemasukan kategori apa pun (`Food`/`Income`/`Others`) menambah `currentSavings`, namun menghapus transaksi non-`Savings` atau mengedit nominal transaksi tidak memperbarui `currentSavings`.
-- **Root Cause Analysis:** `_applyManualTransaction` (`lib/main.dart:2678`) dan `_confirmPendingTransaction` (`L13526`) menambah `currentSavings` untuk semua `tx.type == 'income'`, sementara `_deleteTransaction` (`L2482`) hanya mengurangi bila `tx.category == 'Savings'` dan `_updateTransaction` (`L2503`) tidak menghitung selisih sama sekali.
-- **Solusi Terencana:** Pisahkan konsep pemasukan wallet vs tabungan goal, atau sinkronkan penyesuaian delta `currentSavings` secara konsisten pada add/edit/delete dengan helper teruji.
-- **Regression Test:** Unit test alur Add → Edit nominal → Delete memverifikasi saldo akun dan `currentSavings` tetap akurat.
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
+- **Gejala:** Menambah pemasukan kategori apa pun menambah `currentSavings`, namun menghapus transaksi non-`Savings` atau mengedit nominal transaksi tidak memperbarui `currentSavings`.
+- **Root Cause Analysis:** Add income menambah `currentSavings` untuk semua `tx.type == 'income'`, sementara `_deleteTransaction` hanya mengurangi bila `tx.category == 'Savings'` dan `_updateTransaction` tidak menghitung delta sama sekali.
+- **Solusi Terimplementasi:** Dibuat `SavingsSyncCalculator.onAdd/onDelete/onUpdate` (`lib/utils/finance_calculators.dart`) dan dihubungkan ke seluruh handler mutasi transaksi di `lib/main.dart`.
+- **Regression Test:** `test/finance_calculators_test.dart` (`SavingsSyncCalculator` — PASS).
 
 ### `ERR-007` — Risiko `QuotaExceededError` (5MB `localStorage`) akibat Base64 `receiptUrl`
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008` & Fase 3 / `T-012`) | **Severity:** `P1` | **Status:** `Open`
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
 - **Gejala:** Menyimpan beberapa transaksi hasil scan struk beresolusi tinggi berpotensi memenuhi batas 5MB `localStorage` browser dan menyebabkan kegagalan simpan seluruh transaksi.
-- **Root Cause Analysis:** `ChatMessage.toJson()` sudah mengecualikan `imageUrl`, tetapi `Transaction` (`lib/main.dart:3044`) tetap menyimpan string data URI base64 mentah ke `receiptUrl` di `SharedPreferences` (`finpal_txs`).
-- **Solusi Terencana:** Kompresi gambar struk di sisi client (maks lebar 1024px, kualitas JPEG ~70%, target <150KB) sebelum upload AI, simpan thumbnail ringkas atau simpan ke Supabase Storage/IndexedDB dengan guard ukuran di `localStorage`.
-- **Regression Test:** Unit test kompresi payload & guard `SharedPreferences` tidak melebihi threshold aman.
+- **Root Cause Analysis:** `Transaction` tetap menyimpan string data URI base64 mentah ke `receiptUrl` di `SharedPreferences` (`finpal_txs`) tanpa batas ukuran atau error handling.
+- **Solusi Terimplementasi:** Dibuat `StorageGuard.prepareTransactionsForStorage` (`lib/utils/storage_guard.dart`) dengan cap 180k char/struk & 3.5MB total + `try/catch` di `_saveTransactions`.
+- **Regression Test:** `test/storage_guard_test.dart` (2/2 PASS).
 
 ### `ERR-008` — Data Dummy Hutang/Piutang Hardcoded Muncul untuk User Baru
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008`) | **Severity:** `P1` | **Status:** `Open`
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
 - **Gejala:** Setiap user baru langsung melihat catatan hutang/piutang palsu (`Budi 150k`, `Ani 100k`, `Candra 50k`).
-- **Root Cause Analysis:** `_hutangPiutangList` diinisialisasi langsung dengan array dummy pada `lib/main.dart:1445-1453` alih-alih list kosong `[]`.
-- **Solusi Terencana:** Ubah default inisialisasi menjadi `[]` dengan empty-state UI yang jelas (dan opsi demo data hanya jika user menekan tombol demo secara eksplisit).
-- **Regression Test:** Widget/unit test fresh install memastikan daftar hutang/piutang awal kosong (`0` item).
+- **Root Cause Analysis:** `_hutangPiutangList` diinisialisasi langsung dengan array dummy di `lib/main.dart`.
+- **Solusi Terimplementasi:** Inisialisasi `_hutangPiutangList = []` di `lib/main.dart`.
+- **Regression Test:** `test/widget_test.dart` (`Fresh HutangPiutangScreen` memverifikasi tidak ada `Budi`, `Ani`, `Candra` — PASS).
 
 ### `ERR-009` — Metrik AI Critique Tidak Konsisten & Hardcoded `daysSinceLastSaving: 99`
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008`) | **Severity:** `P1` | **Status:** `Open`
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
 - **Gejala:** AI Insights menyebut kondisi tabungan seolah user tidak menabung 99 hari, dan membandingkan pengeluaran *hari ini* dengan top category *sepanjang waktu*.
-- **Root Cause Analysis:** `lib/main.dart:3132-3182` memfilter `totalExpenses` untuk hari ini saja, `categoriesMap` tanpa filter periode, dan mengirim konstanta `daysSinceLastSaving: 99`.
-- **Solusi Terencana:** Samakan window agregasi (mis. bulan berjalan + hari ini terpisah secara eksplisit) dan hitung `daysSinceLastSaving` secara nyata dari riwayat `SavingsGoal`.
-- **Regression Test:** Unit test aggregator statistik keuangan menghasilkan `daysSinceLastSaving` dan ringkasan periode yang akurat.
+- **Root Cause Analysis:** `_fetchAICritique` memfilter `totalExpenses` untuk hari ini saja, `categoriesMap` tanpa filter periode, dan mengirim konstanta `daysSinceLastSaving: 99`.
+- **Solusi Terimplementasi:** Dibuat `CritiqueMetricsCalculator.compute` (`lib/utils/finance_calculators.dart`) dengan window bulan berjalan yang konsisten, perhitungan `daysSinceLastSaving` nyata dari `SavingsGoal`, serta signature cache guard `_lastCritiqueSignature`.
+- **Regression Test:** `test/finance_calculators_test.dart` (`CritiqueMetricsCalculator` — PASS).
 
 ### `ERR-010` — Klik Edit Pending Transaction Menimpa Input Chat
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-008`) | **Severity:** `P1` | **Status:** `Open`
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-008`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
 - **Gejala:** Saat user klik tombol Edit pada kartu konfirmasi transaksi AI, kolom chat di belakang dialog ikut terisi `"Ubah menjadi: "`.
-- **Root Cause Analysis:** `_editPendingTransaction` (`lib/main.dart:13553`) masih menyisakan kode lama `_chatController.text = "Ubah menjadi: ";` sebelum memanggil `_showEditTransactionDialog`.
-- **Solusi Terencana:** Hapus baris mutasi `_chatController.text` tersebut.
-- **Regression Test:** Widget test edit pending transaction memastikan `_chatController.text` tidak berubah.
+- **Root Cause Analysis:** `_editPendingTransaction` masih menyisakan mutasi `_chatController.text = "Ubah menjadi: ";` sebelum membuka dialog.
+- **Solusi Terimplementasi:** Baris mutasi tersebut dihapus dari `_editPendingTransaction` di `lib/main.dart`.
+- **Regression Test:** Verifikasi kode & widget suite PASS.
 
 ### `ERR-011` — Inkonsistensi `baseServerUrl` & `web/manifest.json` Belum Siap Produksi
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-009`) | **Severity:** `P2` | **Status:** `Open`
-- **Gejala:** Pengaturan `baseServerUrl` (`10.0.2.2:3000`) tidak pernah digunakan oleh call API Web/Mobile; PWA ter-install dengan nama `gen_z_personal_finance_tracker` dan theme color biru default Flutter `#0175C2`.
-- **Root Cause Analysis:** `_queryLlamaDirectly` dan `_queryLlamaCritiqueDirectly` langsung menggunakan `Uri.base.origin` (`L3248, L3462`); `web/manifest.json` masih default `flutter create`.
-- **Solusi Terencana:** Sentralisasi `ApiConfig.resolveBaseUrl()` untuk Web & Mobile; perbarui `web/manifest.json` (`FinPal Wallet`, theme color Midnight `#0D0E15` / Violet `#7C3AED`).
-- **Regression Test:** Unit test `resolveBaseUrl` & validasi JSON `web/manifest.json`.
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-009`) | **Severity:** `P2` | **Status:** `Fixed / Verified`
+- **Gejala:** Pengaturan `baseServerUrl` (`10.0.2.2:3000`) tidak pernah digunakan oleh call API; PWA ter-install dengan nama `gen_z_personal_finance_tracker` dan theme color biru `#0175C2`.
+- **Root Cause Analysis:** Call API langsung menggunakan `Uri.base.origin`; `web/manifest.json` masih default `flutter create`.
+- **Solusi Terimplementasi:** Dibuat `ApiConfig.resolveBaseUrl` (`lib/utils/api_config.dart`) dan diperbarui `web/manifest.json` (`FinPal Wallet`, `#0D0E15`, `#7C3AED`).
+- **Regression Test:** `test/api_config_test.dart` (PASS).
 
 ### `ERR-012` — Monolith `lib/main.dart` (37.788 Baris), Dead Duplicates & Test Mengabaikan Overflow
-- **Tanggal:** 2026-12-04 | **Fase:** Audit Awal (Target Fix: Fase 2 / `T-009` & `T-010`) | **Severity:** `P2` | **Status:** `Open`
-- **Gejala:** File `lib/main.dart` memiliki ~18.413 baris kosong berulang, class model/util diduplikasi antara `lib/main.dart` vs `lib/models/` & `lib/utils/`, dan `test/widget_test.dart:25` membungkam error `overflowed`.
-- **Root Cause Analysis:** Kode hasil ekspor/format berulang menumpuk di satu file; file modular dibuat belakangan tanpa menghubungkan import di `lib/main.dart`; smoke test memakai filter error agar lulus cepat saat demo.
-- **Solusi Terencana:** Bersihkan baris kosong & dead duplicates, modularisasi bertahap (`models/`, `services/`, `utils/`, `screens/`, `widgets/`), dan hapus filter pengabaian overflow di widget test.
-- **Regression Test:** `flutter analyze` 0 error dan seluruh widget test lulus tanpa suppression `FlutterError.onError`.
+- **Tanggal:** 2026-12-04 | **Fase:** Fase 2 (`T-009`, `T-010`) | **Severity:** `P2` | **Status:** `Fixed / Verified`
+- **Gejala:** `lib/main.dart` membengkak dengan baris kosong berulang, class model/util diduplikasi, dan `test/widget_test.dart` membungkam error `overflowed`.
+- **Root Cause Analysis:** Kode hasil ekspor berulang menumpuk di satu file dan file modular tidak di-import; smoke test memakai filter error agar lulus cepat saat demo.
+- **Solusi Terimplementasi:** Menghapus dead duplicates, mengekstrak `lib/services/`, `lib/utils/`, `lib/widgets/`, dan 6 screen ke `lib/screens/`, serta menghapus error suppression di `test/widget_test.dart`.
+- **Regression Test:** `flutter analyze --no-pub` (0 issues) dan `flutter test --no-pub` (18/18 PASS tanpa suppression).
 
 ### `ERR-013` — Temuan Lint Baseline Flutter & Kerentanan Dependensi NPM
-- **Tanggal:** 2026-12-05 | **Fase:** Fase 0 Baseline (`T-002`) → Partial Fix Fase 1 (`T-004`) | **Severity:** `P3` | **Status:** `Open (Partial Fixed)`
+- **Tanggal:** 2026-12-05 | **Fase:** Fase 0 → Fase 2 (`T-009`) | **Severity:** `P3` | **Status:** `Open (NPM Moderate Only)`
 - **Gejala:**
-  1. `flutter analyze --no-pub` melaporkan 3 info issues: `avoid_print` di `lib/main.dart:1531` & `lib/main.dart:1533`, serta `dangling_library_doc_comments` di `lib/models/models.dart:1`.
-  2. Setelah `dd-trace` dihapus dan `npm audit fix` dijalankan, seluruh vulnerability `high` & `critical` (4 buah) telah hilang; tersisa 2 `moderate` pada `qs` (`2.2.5 - 6.16.0`) sebagai transitive dependency `express` 4.x (perbaikan penuh memerlukan upgrade major `express` v5 atau penghapusan `express` bila murni Vercel).
-- **Root Cause Analysis:** `speech_to_text` callback masih memakai `print(...)` alih-alih `debugPrint(...)`; `models.dart` diawali komentar `///` tanpa deklarasi `library`; `express` 4.21.2 mengikat `qs` 6.x.
-- **Solusi Terencana:** Ganti `print` ke `debugPrint` dan rapikan `models.dart` di Fase 2 (`T-009`–`T-010`); evaluasi upgrade `express` v5 pada Fase 4.
-- **Regression Test:** `flutter analyze` 0 issues dan `npm audit --omit=dev` 0 high/critical.
+  1. *(Resolved)* 3 info lint Flutter (`avoid_print` & `dangling_library_doc_comments`).
+  2. *(Remaining)* `npm audit` menyisakan 2 `moderate` pada `qs` (`2.2.5 - 6.16.0`) dari `express` 4.x.
+- **Root Cause Analysis:** `print` & missing `library;` di kode lama sudah diperbaiki; `express` 4.21.2 mengikat `qs` 6.x (update penuh dievaluasi di Fase 4).
+- **Solusi Terimplementasi (Flutter):** `print` diganti `debugPrint`, `library;` ditambahkan di `lib/models/models.dart`, dan `.github/workflows/ci.yml` dikembalikan ke strict `flutter analyze`.
+- **Regression Test:** `flutter analyze --no-pub` keluar kode `0` dengan `No issues found!`.
 
 ### `ERR-014` — `flutter analyze` Mengembalikan Exit Code 1 karena `info` Level Lints
 - **Tanggal:** 2026-12-05 | **Fase:** Fase 1 (`T-007`) | **Severity:** `P3` | **Status:** `Fixed / Verified`
@@ -132,3 +133,10 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 - **Root Cause Analysis:** Di Flutter SDK `3.50.1`, flag default memperlakukan level `info` sebagai fatal sehingga memutus command chaining (`&&`) dan berisiko menggagalkan CI sebelum Fase 2 selesai membersihkan lint.
 - **Solusi Terimplementasi:** Menggunakan `flutter analyze --no-fatal-infos` pada `.github/workflows/ci.yml` selama Fase 1, lalu akan dikembalikan ke mode ketat setelah `ERR-013` dibersihkan di Fase 2.
 - **Regression Test:** `flutter analyze --no-fatal-infos --no-pub` keluar dengan kode `0`.
+
+### `ERR-015` — 3 Real `RenderFlex` Overflow Tersembunyi pada TopBar, BottomAppBar, & Home Header
+- **Tanggal:** 2026-12-06 | **Fase:** Fase 2 (`T-009` — ditemukan saat mencabut suppression di `widget_test.dart`) | **Severity:** `P1` | **Status:** `Fixed / Verified`
+- **Gejala:** Setelah menghapus filter pengabaian `overflowed` di `test/widget_test.dart`, widget test langsung gagal karena 3 overflow: `11px` di `_buildTopBar`, `1.3px` di `_buildBottomAppBar`/`_buildNavItem`, dan `21px` di header `Riwayat Transaksi` pada `_buildHomeRoom`.
+- **Root Cause Analysis:** `Row` pada ketiga komponen tersebut tidak membungkus teks panjang / item navigasi dengan `Expanded` atau `Flexible` + `TextOverflow.ellipsis`, sehingga saat nama akun/font fallback lebih lebar, anak `Row` menembus batas kanan layar. Masalah ini sebelumnya tertutup oleh suppression di `widget_test.dart`.
+- **Solusi Terimplementasi:** Membungkus sisi kiri `_buildTopBar` dengan `Expanded` dan nama akun dengan `Flexible(..., overflow: TextOverflow.ellipsis)`, membungkus tiap `_buildNavItem` dengan `Expanded` (padding horizontal `4`), serta membungkus judul `Riwayat Transaksi` di `_buildHomeRoom` dengan `Expanded(..., overflow: TextOverflow.ellipsis)`.
+- **Regression Test:** `test/widget_test.dart` lulus ketat (`0` overflow errors).

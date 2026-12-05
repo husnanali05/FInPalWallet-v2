@@ -51,12 +51,20 @@ Dokumen ini menjadi sumber kebenaran (*Single Source of Truth*) untuk rencana pe
 
 ---
 
-### Fase 2 s/d Fase 4 — Rencana Test Case Mendatang
+### Fase 2 — Bug Fixing Kritis, Modularisasi & Regression Tests
+
+| TC ID | Deskripsi Test | Langkah / Command | Expected Result | Actual Result | Status |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| `TC-201` | Regression Unit Tests (`ERR-004` s/d `ERR-011`) | `flutter test --no-pub` (`amount_parser_test`, `finance_calculators_test`, `storage_guard_test`, `api_config_test`, `ai_service_test`) | Semua regression test bug P1/P2 lulus 100% | `16/16` unit tests `PASS` (Rupiah parser, daily limit guard, `currentSavings` sync, storage guard, `CritiqueMetrics`, `ApiConfig`, `AiService` mock client) | `PASS` |
+| `TC-202` | Strict `flutter analyze` & Strict Widget Tests (`ERR-012`, `ERR-013`, `ERR-015`) | `flutter analyze --no-pub && flutter test --no-pub` (tanpa ignore overflow) | 0 error, 0 warning, 0 info, & widget test lulus ketat | `No issues found!` (1.8s); `widget_test.dart` (`2/2` — total `18/18` Flutter tests `PASS`, 0 overflow) | `PASS` |
+| `TC-203` | Production Flutter Web Build & Backend Regression (`T-010`) | `flutter build web --release --no-tree-shake-icons` + `npm run typecheck && npm test && npm run build` | Web bundle & backend lulus tanpa regresi | `✓ Built build/web` (16.3s, Wasm dry run succeeded); `tsc` 0 error, `16/16` backend tests `PASS`, `dist/server.cjs` (41.4kb) | `PASS` |
+
+---
+
+### Fase 3 & Fase 4 — Rencana Test Case Mendatang
 
 | TC ID | Fase | Deskripsi Test | Status |
 | :--- | :--- | :--- | :---: |
-| `TC-201` | Fase 2 | Regression tests `ERR-004` s/d `ERR-012` (Daily limit, Rupiah parser, Savings sync, dll.) | `TODO` |
-| `TC-202` | Fase 2 | `flutter analyze` (0 errors) & strict `flutter test` (tanpa ignore overflow) | `TODO` |
 | `TC-301` | Fase 3 (P1) | Guest Mode → Supabase Login sync tanpa duplikasi + Backup/Restore `.json` | `TODO` |
 | `TC-302` | Fase 3 (P2) | Smart AI v2: Multi-tx extraction & kompresi struk `< 150KB` | `TODO` |
 | `TC-303` | Fase 3 (P3) | Split Bill rounding + "Tandai Lunas" sinkron ke saldo Wallet | `TODO` |

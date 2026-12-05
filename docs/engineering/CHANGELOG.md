@@ -4,7 +4,24 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0 & Fase 1)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1 & Fase 2)
+
+### Fixed (Fase 2: Bug Fixes & Layout Hardening)
+- **`ERR-004`:** Menambahkan guard `dailyLimit > 0` dan `dailySpendingGoal > 0` di `SpendingAlertEvaluator` (`lib/utils/finance_calculators.dart`) agar user baru tidak terkena false-alarm batas harian.
+- **`ERR-005`:** Menambahkan `parseRupiahAmount` (`lib/utils/amount_parser.dart`) untuk parsing akurat format Rupiah Indonesia (`"75.000"`, `"1.500.000"`, `"Rp 25.000,00"`, `"75k"`, `"1.5jt"`, `"30rb"`).
+- **`ERR-006`:** Menyinkronkan `currentSavings` secara simetris pada tambah, edit, perubahan tipe, dan hapus transaksi via `SavingsSyncCalculator`.
+- **`ERR-007`:** Menambahkan `StorageGuard` (`lib/utils/storage_guard.dart`) untuk memangkas `receiptUrl` base64 berukuran besar (>180k karakter / batas aman ~3.5MB) agar tidak memicu `QuotaExceededError` 5MB di `localStorage`.
+- **`ERR-008`:** Menghapus data dummy hardcoded Hutang/Piutang (`Budi`, `Ani`, `Candra`) sehingga akun baru dimulai bersih (`[]`).
+- **`ERR-009`:** Menyamakan window metrik `CritiqueMetricsCalculator` ke bulan berjalan, menghitung `daysSinceLastSaving` nyata dari riwayat `SavingsGoal`, dan menambah signature cache guard agar tidak boros kuota AI.
+- **`ERR-010`:** Menghapus mutasi `_chatController.text = "Ubah menjadi: "` saat membuka dialog Edit pending transaction.
+- **`ERR-011`:** Menyatukan resolusi base URL Web vs Mobile lewat `ApiConfig.resolveBaseUrl` (`lib/utils/api_config.dart`) dan melengkapi metadata PWA di `web/manifest.json` (`FinPal Wallet`, theme `#7C3AED`).
+- **`ERR-012` & `ERR-013`:** Menghapus filter pengabaian overflow di `test/widget_test.dart`, memperbaiki `avoid_print` → `debugPrint`, serta menambah directive `library;` di `lib/models/models.dart`.
+- **`ERR-015`:** Memperbaiki 3 real `RenderFlex` overflow pada `_buildTopBar`, `_buildNavItem` (`BottomAppBar`), dan header Riwayat Transaksi di `_buildHomeRoom` menggunakan `Expanded`/`Flexible` + `TextOverflow.ellipsis`.
+
+### Changed (Fase 2: Modularisasi & Tests)
+- Memecah monolith `lib/main.dart` (37.571 baris → <10.000 baris) dengan mengekstrak `lib/services/ai_service.dart`, `lib/utils/`, `lib/widgets/` (`common_widgets.dart`, `finance_painters.dart`, `input_pickers.dart`), dan 6 screen mandiri di `lib/screens/`, serta menghapus dead duplicate models/theme/formatters.
+- Menambahkan suite regression test Flutter (`test/amount_parser_test.dart`, `test/finance_calculators_test.dart`, `test/storage_guard_test.dart`, `test/api_config_test.dart`, `test/ai_service_test.dart`, dan strict `test/widget_test.dart` — total 18 tests).
+- Mengaktifkan kembali `flutter analyze` mode ketat (tanpa `--no-fatal-infos`) di `.github/workflows/ci.yml`.
 
 ### Added (Fase 1: Vercel Serverless & 4-Tier Resilient AI Router)
 - Vercel Serverless API endpoints di `api/`:

@@ -49,7 +49,7 @@ jobs:
         run: flutter pub get
 
       - name: Run Flutter static analysis
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze
 
       - name: Run Flutter tests
         run: flutter test
