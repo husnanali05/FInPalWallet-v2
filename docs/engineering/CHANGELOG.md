@@ -4,7 +4,14 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P2)
+
+### Added (Fase 3 P2: Smart AI v2)
+- Ekstraksi **multi-transaksi dalam 1 pesan chat** di sisi server (`api/_lib/types.ts`, `api/_lib/prompts.ts`, `api/_lib/parsers.ts`) termasuk upgrade **Tier 4 Local Deterministic Parser** untuk pemisahan klausa Bahasa Indonesia/Inggris (`sama`, `dan`, `terus`, `lalu`, `plus`, `, `, `;`) tanpa memecah pemisah desimal angka.
+- Auto-kompresi foto struk sisi client ke target ~150KB / maks 1024px sebelum upload (`lib/utils/image_compressor*.dart`) dengan badge ukuran file di pratinjau lampiran chat.
+- Badge indikator sumber provider AI 4-Tier (`lib/utils/ai_provider_badge.dart`) di gelembung balasan AI (`⚡ Gemini • Tier 1`, `🚀 Groq • Tier 2`, `🌐 OpenRouter • Tier 3`, `🧠 Smart Offline • Tier 4`, `🔑 BYOK`).
+- Dukungan penuh multi-kartu transaksi pada `ChatMessage` (`lib/models/chat_message.dart`), `AiService` (`lib/services/ai_service.dart`), dan UI Chat di `lib/main.dart` dilengkapi tombol 1-klik **Simpan Semua / Confirm All** serta sinkronisasi edit per ID transaksi.
+- Suite test baru: `test/smart_ai_v2_test.dart` serta test multi-tx di `tests/backend/parsers.test.ts` & `tests/backend/aiRouter.test.ts`.
 
 ### Added (Fase 3 P1: Guest Mode, Supabase Cloud Sync & Versioned `.json` Backup)
 - Skema database PostgreSQL + Row Level Security (`supabase/schema.sql`) untuk tabel `public.finpal_vaults` (terisolasi per `auth.uid() = user_id`) dan panduan setup gratis 2 menit (`docs/SUPABASE_SETUP.md`).

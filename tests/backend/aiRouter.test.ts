@@ -227,3 +227,52 @@ test('routeChat prioritizes valid BYOK key before server tiers', async () => {
   assert.equal(res.meta?.provider, 'groq');
   assert.equal(res.meta?.tier, 0);
 });
+
+test('routeChat extracts multi-transaction JSON array with Rupiah formatting from Tier 1 Gemini', async () => {
+  const mockFetch: typeof fetch = async () =>
+    jsonResponse({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  transactions: [
+                    {
+                      date: '2026-12-06',
+                      category: 'Food',
+                      amount: '25.000',
+                      description: 'Kopi Susu',
+                      type: 'expense',
+                      slangExplanation: 'Coffee time!',
+                    },
+                    {
+                      date: '2026-12-06',
+                      category: 'Transport',
+                      amount: '18.000',
+                      description: 'Gojek',
+                      type: 'expense',
+                      slangExplanation: 'Safe ride!',
+                    },
+                  ],
+                  reply: '2 transaksi dicatat!',
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+  const res = await routeChat(
+    { message: 'beli kopi 25k sama gojek 18k', today: '2026-12-06' },
+    { fetchImpl: mockFetch, env: { GEMINI_API_KEY: 'gem-key' } },
+  );
+
+  assert.equal(res.transactions.length, 2);
+  assert.equal(res.transactions[0].amount, 25000);
+  assert.equal(res.transactions[1].amount, 18000);
+  assert.equal(res.amount, 25000);
+  assert.equal(res.meta?.provider, 'gemini');
+  assert.equal(res.meta?.tier, 1);
+});

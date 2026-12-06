@@ -1,4 +1,8 @@
-import type { CritiqueRequest, TransactionExtractionResult } from './types';
+import type {
+  CritiqueRequest,
+  ExtractedTransactionItem,
+  TransactionExtractionResult,
+} from './types';
 
 export const VALID_CATEGORIES = [
   'Food',
@@ -126,29 +130,93 @@ function normalizeDate(raw: unknown, fallbackToday: string): string {
   return fallbackToday;
 }
 
-export function normalizeTransactionResponse(
-  rawObj: Record<string, unknown>,
+function normalizeTransactionItem(
+  rawItem: Record<string, unknown>,
   fallbackToday: string,
-  hasImage = false,
-): TransactionExtractionResult {
-  const amount = parseRupiahAmount(rawObj.amount);
-  const category = normalizeCategory(rawObj.category);
-  const rawType = typeof rawObj.type === 'string' ? rawObj.type.trim().toLowerCase() : 'expense';
+  hasImage: boolean,
+): ExtractedTransactionItem {
+  const amount = parseRupiahAmount(rawItem.amount);
+  const category = normalizeCategory(rawItem.category);
+  const rawType = typeof rawItem.type === 'string' ? rawItem.type.trim().toLowerCase() : 'expense';
   const type: 'expense' | 'income' = rawType === 'income' || category === 'Income' ? 'income' : 'expense';
   const description =
-    typeof rawObj.description === 'string' && rawObj.description.trim()
-      ? rawObj.description.trim()
+    typeof rawItem.description === 'string' && rawItem.description.trim()
+      ? rawItem.description.trim()
       : hasImage
         ? 'Scan Struk / Receipt'
         : amount > 0
           ? category
           : 'Chat';
-  const slangExplanation = typeof rawObj.slangExplanation === 'string' ? rawObj.slangExplanation.trim() : '';
+  const slangExplanation = typeof rawItem.slangExplanation === 'string' ? rawItem.slangExplanation.trim() : '';
+
+  return {
+    date: normalizeDate(rawItem.date, fallbackToday),
+    category,
+    amount,
+    description,
+    type,
+    slangExplanation,
+  };
+}
+
+export function normalizeTransactionResponse(
+  rawObj: Record<string, unknown>,
+  fallbackToday: string,
+  hasImage = false,
+): TransactionExtractionResult {
+  const items: ExtractedTransactionItem[] = [];
+
+  if (Array.isArray(rawObj.transactions)) {
+    for (const entry of rawObj.transactions) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const normalized = normalizeTransactionItem(
+          entry as Record<string, unknown>,
+          fallbackToday,
+          hasImage,
+        );
+        if (normalized.amount > 0) {
+          items.push(normalized);
+        }
+      }
+    }
+  } else if (rawObj.amount !== undefined || rawObj.description !== undefined) {
+    const single = normalizeTransactionItem(rawObj, fallbackToday, hasImage);
+    if (single.amount > 0) {
+      items.push(single);
+    }
+  }
+
+  if (items.length === 0 && hasImage) {
+    items.push({
+      date: normalizeDate(rawObj.date, fallbackToday),
+      category: normalizeCategory(rawObj.category),
+      amount: 0,
+      description:
+        typeof rawObj.description === 'string' && rawObj.description.trim()
+          ? rawObj.description.trim()
+          : 'Scan Struk / Receipt',
+      type: 'expense',
+      slangExplanation:
+        typeof rawObj.slangExplanation === 'string' ? rawObj.slangExplanation.trim() : '',
+    });
+  }
+
+  const primary: ExtractedTransactionItem = items[0] ?? {
+    date: normalizeDate(rawObj.date, fallbackToday),
+    category: 'Others',
+    amount: 0,
+    description: 'Chat',
+    type: 'expense',
+    slangExplanation:
+      typeof rawObj.slangExplanation === 'string' ? rawObj.slangExplanation.trim() : '',
+  };
 
   let reply = typeof rawObj.reply === 'string' ? rawObj.reply.trim() : '';
   if (!reply) {
-    if (amount > 0) {
-      reply = `${description} (${category}) udah siap dicatat! Klik Confirm buat simpan ya ✨`;
+    if (items.length >= 2) {
+      reply = `Sip! ${items.length} transaksi sekaligus udah siap dicatat! Cek & klik Confirm All di bawah ya ✨`;
+    } else if (primary.amount > 0) {
+      reply = `${primary.description} (${primary.category}) udah siap dicatat! Klik Confirm buat simpan ya ✨`;
     } else if (hasImage) {
       reply = 'Struknya udah masuk! Klik Edit untuk cek atau lengkapi nominalnya ya ✏💸';
     } else {
@@ -157,12 +225,8 @@ export function normalizeTransactionResponse(
   }
 
   return {
-    date: normalizeDate(rawObj.date, fallbackToday),
-    category,
-    amount,
-    description,
-    type,
-    slangExplanation,
+    ...primary,
+    transactions: items,
     reply,
   };
 }
@@ -181,19 +245,13 @@ const CATEGORY_KEYWORDS: Array<{ category: string; words: string[] }> = [
   { category: 'Savings', words: ['nabung', 'tabungan', 'saving', 'savings', 'deposito', 'reksadana', 'emas'] },
 ];
 
-/**
- * Tier 4 deterministic offline/zero-quota parser for text transactions.
- */
-export function parseLocalChatFallback(
-  message: string,
+function parseSingleClauseOffline(
+  clause: string,
   today: string,
-  language = 'id',
-): TransactionExtractionResult {
-  const lower = message.toLowerCase();
-  const isEn = language === 'en';
-
-  // Find candidate monetary tokens like "75k", "1.5jt", "30rb", "75.000", "25000"
-  const amountMatches = message.match(/(?:rp\.?\s*)?\d+(?:[.,]\d+)*(?:\s*(?:k|rb|ribu|jt|juta))?/gi) || [];
+  isEn: boolean,
+): ExtractedTransactionItem | null {
+  const lower = clause.toLowerCase();
+  const amountMatches = clause.match(/(?:rp\.?\s*)?\d+(?:[.,]\d+)*(?:\s*(?:k|rb|ribu|jt|juta))?/gi) || [];
   let amount = 0;
   for (const token of amountMatches) {
     const parsed = parseRupiahAmount(token);
@@ -202,6 +260,7 @@ export function parseLocalChatFallback(
       break;
     }
   }
+  if (amount <= 0) return null;
 
   let category = 'Others';
   for (const entry of CATEGORY_KEYWORDS) {
@@ -217,23 +276,7 @@ export function parseLocalChatFallback(
     category = 'Income';
   }
 
-  if (amount <= 0) {
-    return {
-      date: today,
-      category: 'Others',
-      amount: 0,
-      description: 'Chat',
-      type: 'expense',
-      slangExplanation: isEn
-        ? 'Offline smart helper active — ready whenever you log a transaction!'
-        : 'Mode cadangan pintar aktif — siap catat transaksimu kapan aja!',
-      reply: isEn
-        ? 'Hey! Tell me your expense or income like "coffee 25k" or "salary 5jt" and I will log it right away! ✨'
-        : 'Halo! Ketik pengeluaran atau pemasukan kayak "beli kopi 25k" atau "gaji 5jt" biar langsung aku catat ya! ✨',
-    };
-  }
-
-  const cleanDesc = message
+  const cleanDesc = clause
     .replace(/(?:rp\.?\s*)?\d+(?:[.,]\d+)*(?:\s*(?:k|rb|ribu|jt|juta))?/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -249,15 +292,75 @@ export function parseLocalChatFallback(
     slangExplanation: isEn
       ? `Parsed offline (${category}) — quick & reliable!`
       : `Dicatat otomatis (${category}) lewat smart parser cadangan ⚡`,
+  };
+}
+
+/**
+ * Tier 4 deterministic offline/zero-quota parser supporting single and multi-clause text transactions.
+ */
+export function parseLocalChatFallback(
+  message: string,
+  today: string,
+  language = 'id',
+): TransactionExtractionResult {
+  const isEn = language === 'en';
+  const clauses = message
+    .split(/\s*(?:,\s+|\s+(?:sama|dan|terus|lalu|trus|plus|and)\s+|\s*\+\s*|;\s*|\n+)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const items: ExtractedTransactionItem[] = [];
+  for (const clause of clauses) {
+    const parsed = parseSingleClauseOffline(clause, today, isEn);
+    if (parsed) items.push(parsed);
+  }
+
+  if (items.length === 0) {
+    const whole = parseSingleClauseOffline(message, today, isEn);
+    if (whole) items.push(whole);
+  }
+
+  if (items.length === 0) {
+    return {
+      date: today,
+      category: 'Others',
+      amount: 0,
+      description: 'Chat',
+      type: 'expense',
+      slangExplanation: isEn
+        ? 'Offline smart helper active — ready whenever you log a transaction!'
+        : 'Mode cadangan pintar aktif — siap catat transaksimu kapan aja!',
+      transactions: [],
+      reply: isEn
+        ? 'Hey! Tell me your expense or income like "coffee 25k and gojek 18k" and I will log them right away! ✨'
+        : 'Halo! Ketik pengeluaran atau pemasukan kayak "beli kopi 25k sama gojek 18k" biar langsung aku catat ya! ✨',
+    };
+  }
+
+  if (items.length >= 2) {
+    const primary = items[0];
+    return {
+      ...primary,
+      transactions: items,
+      reply: isEn
+        ? `Got it! Found ${items.length} transactions in one go. Review and tap Confirm All below! ✅`
+        : `Sip! Aku nemu ${items.length} transaksi sekaligus. Cek & klik Confirm All di bawah ya! ✅`,
+    };
+  }
+
+  const single = items[0];
+  return {
+    ...single,
+    transactions: [single],
     reply: isEn
-      ? `Got it! "${description}" (${category}) is ready to save. Tap Confirm below! ✅`
-      : `Sip! "${description}" (${category}) udah aku siapin. Klik Confirm di bawah ya! ✅`,
+      ? `Got it! "${single.description}" (${single.category}) is ready to save. Tap Confirm below! ✅`
+      : `Sip! "${single.description}" (${single.category}) udah aku siapin. Klik Confirm di bawah ya! ✅`,
   };
 }
 
 export function buildLocalReceiptFallback(today: string, language = 'id'): TransactionExtractionResult {
   const isEn = language === 'en';
-  return {
+  const item: ExtractedTransactionItem = {
     date: today,
     category: 'Others',
     amount: 0,
@@ -266,6 +369,10 @@ export function buildLocalReceiptFallback(today: string, language = 'id'): Trans
     slangExplanation: isEn
       ? 'AI vision quota busy — tap Edit to fill in the receipt total manually.'
       : 'AI vision sedang sibuk — klik Edit untuk isi nominal struk secara manual ya!',
+  };
+  return {
+    ...item,
+    transactions: [item],
     reply: isEn
       ? 'Receipt attached! Our AI vision quota is temporarily busy, so please tap Edit below to enter the total amount. ✏💸'
       : 'Struknya sudah terlampir! Layanan AI vision sedang padat, silakan klik Edit di bawah untuk mengisi nominalnya ya! ✏💸',

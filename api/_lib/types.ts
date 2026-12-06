@@ -72,13 +72,17 @@ export interface AiMeta {
   attempts: ProviderAttempt[];
 }
 
-export interface TransactionExtractionResult {
+export interface ExtractedTransactionItem {
   date: string;
   category: string;
   amount: number;
   description: string;
   type: 'expense' | 'income';
   slangExplanation: string;
+}
+
+export interface TransactionExtractionResult extends ExtractedTransactionItem {
+  transactions: ExtractedTransactionItem[];
   reply: string;
   meta?: AiMeta;
 }

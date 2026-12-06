@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../utils/ai_provider_badge.dart';
 import '../utils/amount_parser.dart';
 import '../utils/constants.dart';
 import '../utils/finance_calculators.dart';
@@ -130,17 +131,64 @@ class AiService {
     final double parsedAmount = parseRupiahAmount(parsed['amount']);
     final String rawReply = (parsed['reply'] ?? '').toString().trim();
 
+    final List<Map<String, dynamic>> normalizedItems = [];
+    if (parsed['transactions'] is List) {
+      for (final item in (parsed['transactions'] as List)) {
+        if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          final itemAmount = parseRupiahAmount(m['amount']);
+          if (itemAmount > 0 || hasImage) {
+            normalizedItems.add({
+              'date': m['date'] ?? today,
+              'category': m['category'] ?? 'Others',
+              'amount': itemAmount,
+              'description': m['description'] ?? '',
+              'type': m['type'] ?? 'expense',
+              'slangExplanation': m['slangExplanation'] ?? '',
+            });
+          }
+        }
+      }
+    }
+
+    if (normalizedItems.isEmpty && (parsedAmount > 0 || hasImage)) {
+      normalizedItems.add({
+        'date': parsed['date'] ?? today,
+        'category': parsed['category'] ?? 'Others',
+        'amount': parsedAmount,
+        'description': parsed['description'] ?? '',
+        'type': parsed['type'] ?? 'expense',
+        'slangExplanation': parsed['slangExplanation'] ?? '',
+      });
+    }
+
+    final primary = normalizedItems.isNotEmpty
+        ? normalizedItems.first
+        : {
+            'date': parsed['date'] ?? today,
+            'category': parsed['category'] ?? 'Others',
+            'amount': parsedAmount,
+            'description': parsed['description'] ?? '',
+            'type': parsed['type'] ?? 'expense',
+            'slangExplanation': parsed['slangExplanation'] ?? '',
+          };
+
+    final double primaryAmount = (primary['amount'] as num?)?.toDouble() ?? 0.0;
+    final providerBadge = AiProviderBadgeInfo.fromMeta(parsed['meta'])?.label;
+
     return {
-      'date': parsed['date'] ?? today,
-      'category': parsed['category'] ?? 'Others',
-      'amount': parsedAmount,
-      'description': parsed['description'] ?? '',
-      'type': parsed['type'] ?? 'expense',
-      'slangExplanation': parsed['slangExplanation'] ?? '',
+      'date': primary['date'] ?? today,
+      'category': primary['category'] ?? 'Others',
+      'amount': primaryAmount,
+      'description': primary['description'] ?? '',
+      'type': primary['type'] ?? 'expense',
+      'slangExplanation': primary['slangExplanation'] ?? '',
+      'transactions': normalizedItems,
+      'providerBadge': providerBadge,
       'reply': rawReply.isNotEmpty
           ? rawReply
-          : (parsedAmount > 0
-              ? '${parsed['description'] ?? 'Transaksi'} (${parsed['category'] ?? 'Others'}) udah dicatat! 🎉'
+          : (primaryAmount > 0
+              ? '${primary['description'] ?? 'Transaksi'} (${primary['category'] ?? 'Others'}) udah dicatat! 🎉'
               : (hasImage
                   ? 'Struknya udah terlampir di bawah! Klik tombol Edit buat cek atau isi nominalnya ya! ✏💸'
                   : 'Halo bestie! Mau catat pengeluaran hari ini? Ketik aja kayak "jajan sate 75k" 💸')),

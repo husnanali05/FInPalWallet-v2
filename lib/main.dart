@@ -28,6 +28,7 @@ import 'utils/amount_parser.dart';
 import 'utils/api_config.dart';
 import 'utils/finance_calculators.dart';
 import 'utils/formatters.dart';
+import 'utils/image_compressor.dart';
 import 'utils/storage_guard.dart';
 import 'utils/theme.dart';
 import 'utils/vault_snapshot.dart';
@@ -135,6 +136,7 @@ class _MainChassisState extends State<MainChassis>
   XFile? _selectedImage;
   String? _selectedImageBase64;
   String? _selectedImageMime;
+  String? _selectedImageSizeLabel;
 
   // Navigation
   int _currentTab = 0;
@@ -1302,21 +1304,28 @@ class _MainChassisState extends State<MainChassis>
       }
       final pickedFile = await picker.pickImage(
         source: source,
-        maxWidth: 2048,
-        maxHeight: 2048,
-        imageQuality: 90,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 75,
       );
       if (pickedFile == null) return;
       final bytes = await pickedFile.readAsBytes();
-      final base64String = base64Encode(bytes);
       final ext = pickedFile.path.split('.').last.toLowerCase();
       String mime = 'image/jpeg';
       if (ext == 'png') mime = 'image/png';
+      if (ext == 'webp') mime = 'image/webp';
       if (ext == 'gif') mime = 'image/gif';
+
+      final compressed = await compressReceiptImage(
+        bytes: bytes,
+        originalMime: mime,
+      );
+
       _updateChatState(() {
         _selectedImage = pickedFile;
-        _selectedImageBase64 = base64String;
-        _selectedImageMime = mime;
+        _selectedImageBase64 = compressed.base64Data;
+        _selectedImageMime = compressed.mimeType;
+        _selectedImageSizeLabel = compressed.sizeSummaryLabel;
       });
     } catch (e) {
       debugPrint("Error picking image: $e");
@@ -1341,6 +1350,7 @@ class _MainChassisState extends State<MainChassis>
       _selectedImage = null;
       _selectedImageBase64 = null;
       _selectedImageMime = null;
+      _selectedImageSizeLabel = null;
     });
   }
 
@@ -1412,37 +1422,85 @@ class _MainChassisState extends State<MainChassis>
     try {
       final responseBody =
           await _callProcessEndpoint(displayedText, userMsg.imageUrl);
-      Transaction? extTx;
       final bool hasImage = userMsg.imageUrl != null;
-      final double amount = (responseBody['amount'] as num?)?.toDouble() ?? 0.0;
-      if (amount > 0 || hasImage) {
-        extTx = Transaction(
-          id: 'tx-${DateTime.now().millisecondsSinceEpoch}',
-          date: responseBody['date'] ?? DateFormat('yyyy-MM-dd').format(DateTime.now()),
-          category: responseBody['category'] ?? 'Others',
-          amount: amount,
-          description: responseBody['description'] != null && responseBody['description'].toString().trim().isNotEmpty
-              ? responseBody['description']
-              : (hasImage ? 'Scan Struk / Receipt' : 'Transaction'),
-          type: responseBody['type'] ?? 'expense',
-          accountId: _selectedAccountId == 'all'
-              ? (userAccounts.isNotEmpty ? userAccounts.first.id : 'bank')
-              : _selectedAccountId,
-          slangComment: responseBody['slangExplanation'] ?? (hasImage && amount == 0 ? 'Gagal memproses struk secara otomatis, bestie. 💀 Silakan klik Edit untuk mengisi nominal secara manual!' : ''),
-          receiptUrl: userMsg.imageUrl,
-        );
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final defaultAccountId = _selectedAccountId == 'all'
+          ? (userAccounts.isNotEmpty ? userAccounts.first.id : 'bank')
+          : _selectedAccountId;
+      final todayFallback = DateFormat('yyyy-MM-dd').format(DateTime.now());
+
+      final List<Transaction> extractedList = [];
+      final rawItems = responseBody['transactions'];
+      if (rawItems is List) {
+        for (int i = 0; i < rawItems.length; i++) {
+          final raw = rawItems[i];
+          if (raw is Map) {
+            final item = Map<String, dynamic>.from(raw);
+            final double amt = (item['amount'] as num?)?.toDouble() ?? 0.0;
+            if (amt > 0 || (hasImage && i == 0)) {
+              final desc = item['description'] != null &&
+                      item['description'].toString().trim().isNotEmpty
+                  ? item['description'].toString().trim()
+                  : (hasImage ? 'Scan Struk / Receipt' : 'Transaction');
+              extractedList.add(
+                Transaction(
+                  id: 'tx-$nowMs-$i',
+                  date: (item['date'] as String?) ?? todayFallback,
+                  category: (item['category'] as String?) ?? 'Others',
+                  amount: amt,
+                  description: desc,
+                  type: (item['type'] as String?) ?? 'expense',
+                  accountId: defaultAccountId,
+                  slangComment: (item['slangExplanation'] as String?) ??
+                      (hasImage && amt == 0
+                          ? 'Silakan klik Edit untuk memeriksa atau mengisi nominal struk.'
+                          : ''),
+                  receiptUrl: hasImage && i == 0 ? userMsg.imageUrl : null,
+                ),
+              );
+            }
+          }
+        }
       }
+
+      if (extractedList.isEmpty) {
+        final double amount = (responseBody['amount'] as num?)?.toDouble() ?? 0.0;
+        if (amount > 0 || hasImage) {
+          extractedList.add(
+            Transaction(
+              id: 'tx-$nowMs',
+              date: responseBody['date'] ?? todayFallback,
+              category: responseBody['category'] ?? 'Others',
+              amount: amount,
+              description: responseBody['description'] != null &&
+                      responseBody['description'].toString().trim().isNotEmpty
+                  ? responseBody['description']
+                  : (hasImage ? 'Scan Struk / Receipt' : 'Transaction'),
+              type: responseBody['type'] ?? 'expense',
+              accountId: defaultAccountId,
+              slangComment: responseBody['slangExplanation'] ??
+                  (hasImage && amount == 0
+                      ? 'Silakan klik Edit untuk memeriksa atau mengisi nominal struk.'
+                      : ''),
+              receiptUrl: userMsg.imageUrl,
+            ),
+          );
+        }
+      }
+
       final finpalMsg = ChatMessage(
-        id: 'finpal-msg-${DateTime.now().millisecondsSinceEpoch}',
+        id: 'finpal-msg-$nowMs',
         sender: 'finpal',
         text: responseBody['reply'] ?? 'Got it!',
         timestamp: DateFormat('hh:mm a').format(DateTime.now()),
-        extractedTransaction: extTx,
+        extractedTransaction: extractedList.isNotEmpty ? extractedList.first : null,
+        extractedTransactions: extractedList.isNotEmpty ? extractedList : null,
+        aiProviderLabel: responseBody['providerBadge'] as String?,
       );
       _updateChatState(() {
         messages.add(finpalMsg);
-        if (extTx != null) {
-          pendingTransactions[finpalMsg.id] = extTx;
+        for (final tx in extractedList) {
+          pendingTransactions[tx.id] = tx;
         }
       });
       _saveMessages();
@@ -6990,9 +7048,63 @@ class _MainChassisState extends State<MainChassis>
                           ),
                         ),
                       ],
-                      if (msg.extractedTransaction != null)
-                        _buildTransactionValidationCard(
-                            colors, msg),
+                      if (!isUser &&
+                          msg.aiProviderLabel != null &&
+                          msg.aiProviderLabel!.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: colors.elevatedCard,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: Text(
+                            msg.aiProviderLabel!,
+                            style: GoogleFonts.outfit(
+                              color: colors.textSub,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (msg.allExtractedTransactions.isNotEmpty) ...[
+                        Builder(builder: (_) {
+                          final extractedTxs = msg.allExtractedTransactions;
+                          final pendingIds = extractedTxs
+                              .where((t) => pendingTransactions.containsKey(t.id))
+                              .map((t) => t.id)
+                              .toList();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (pendingIds.length >= 2) ...[
+                                const SizedBox(height: 10),
+                                ElevatedButton.icon(
+                                  onPressed: () => _confirmAllPendingTransactions(pendingIds),
+                                  icon: const Icon(Icons.done_all_rounded, size: 15),
+                                  label: Text(
+                                    _appLanguage == 'en'
+                                        ? 'Confirm All (${pendingIds.length})'
+                                        : 'Simpan Semua (${pendingIds.length})',
+                                    style: GoogleFonts.outfit(fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: colors.accent,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                ),
+                              ],
+                              for (final extTx in extractedTxs)
+                                _buildTransactionValidationCard(colors, extTx),
+                            ],
+                          );
+                        }),
+                      ],
                     ],
                   ),
                 ),
@@ -7025,9 +7137,9 @@ class _MainChassisState extends State<MainChassis>
     );
   }
 
-  Widget _buildTransactionValidationCard(NectarTheme colors, ChatMessage msg) {
-    final isPending = pendingTransactions.containsKey(msg.id);
-    final tx = isPending ? pendingTransactions[msg.id]! : msg.extractedTransaction!;
+  Widget _buildTransactionValidationCard(NectarTheme colors, Transaction baseTx) {
+    final isPending = pendingTransactions.containsKey(baseTx.id);
+    final tx = isPending ? pendingTransactions[baseTx.id]! : baseTx;
     final isExpense = tx.type == 'expense';
     final color = isExpense ? colors.red : colors.green;
     return Container(
@@ -7080,7 +7192,7 @@ class _MainChassisState extends State<MainChassis>
               children: [
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () => _confirmPendingTransaction(msg.id),
+                    onPressed: () => _confirmPendingTransaction(tx.id),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: color,
                       foregroundColor: Colors.white,
@@ -7094,7 +7206,7 @@ class _MainChassisState extends State<MainChassis>
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => _editPendingTransaction(msg.id, colors),
+                    onPressed: () => _editPendingTransaction(tx.id, colors),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.text,
                       side: BorderSide(color: colors.border),
@@ -7106,7 +7218,7 @@ class _MainChassisState extends State<MainChassis>
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  onPressed: () => _dismissPendingTransaction(msg.id),
+                  onPressed: () => _dismissPendingTransaction(tx.id),
                   icon: const Icon(Icons.close_rounded),
                   color: colors.textSub,
                   iconSize: 18,
@@ -7147,9 +7259,9 @@ class _MainChassisState extends State<MainChassis>
       ),
     );
   }
-  void _confirmPendingTransaction(String msgId) {
-    if (!pendingTransactions.containsKey(msgId)) return;
-    final tx = pendingTransactions[msgId]!;
+  void _confirmPendingTransaction(String txId) {
+    if (!pendingTransactions.containsKey(txId)) return;
+    final tx = pendingTransactions[txId]!;
     setState(() {
       transactions.insert(0, tx);
       if (SavingsSyncCalculator.contributesToSavings(tx)) {
@@ -7159,24 +7271,54 @@ class _MainChassisState extends State<MainChassis>
           tx.date == DateFormat('yyyy-MM-dd').format(DateTime.now())) {
         _checkSpendingAndAlert(tx.amount);
       }
-      pendingTransactions.remove(msgId);
+      pendingTransactions.remove(txId);
     });
     _saveTransactions();
     _triggerCritiqueRefresh();
     _updateChatState(() {});
   }
-  void _dismissPendingTransaction(String msgId) {
+
+  void _confirmAllPendingTransactions(List<String> txIds) {
+    bool changed = false;
+    final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    bool hadTodayExpense = false;
     setState(() {
-      pendingTransactions.remove(msgId);
+      for (final txId in txIds) {
+        final tx = pendingTransactions.remove(txId);
+        if (tx == null) continue;
+        changed = true;
+        transactions.insert(0, tx);
+        if (SavingsSyncCalculator.contributesToSavings(tx)) {
+          currentSavings = SavingsSyncCalculator.onAdd(currentSavings, tx);
+        } else if (tx.type == 'expense' && tx.date == todayStr) {
+          hadTodayExpense = true;
+        }
+      }
+    });
+    if (!changed) return;
+    _savePreference('finpal_current_savings', currentSavings);
+    if (hadTodayExpense) {
+      _checkSpendingAndAlert(0);
+    }
+    _saveTransactions();
+    _triggerCritiqueRefresh();
+    _updateChatState(() {});
+  }
+
+  void _dismissPendingTransaction(String txId) {
+    setState(() {
+      pendingTransactions.remove(txId);
     });
     _updateChatState(() {});
   }
-  void _editPendingTransaction(String msgId, NectarTheme colors) {
-    if (!pendingTransactions.containsKey(msgId)) return;
-    final tx = pendingTransactions[msgId]!;
-    _showEditTransactionDialog(msgId, tx, colors);
+
+  void _editPendingTransaction(String txId, NectarTheme colors) {
+    if (!pendingTransactions.containsKey(txId)) return;
+    final tx = pendingTransactions[txId]!;
+    _showEditTransactionDialog(txId, tx, colors);
   }
-  void _showEditTransactionDialog(String msgId, Transaction tx, NectarTheme colors) {
+
+  void _showEditTransactionDialog(String txId, Transaction tx, NectarTheme colors) {
     final descCtrl = TextEditingController(text: tx.description);
     final amountCtrl = TextEditingController(text: tx.amount.toStringAsFixed(0));
     String type = tx.type;
@@ -7243,8 +7385,24 @@ class _MainChassisState extends State<MainChassis>
                       receiptUrl: tx.receiptUrl,
                     );
                     setState(() {
-                      pendingTransactions[msgId] = newTx;
+                      pendingTransactions[txId] = newTx;
+                      for (int i = 0; i < messages.length; i++) {
+                        final m = messages[i];
+                        if (m.extractedTransaction?.id == txId ||
+                            (m.extractedTransactions?.any((t) => t.id == txId) ?? false)) {
+                          final updatedList = m.allExtractedTransactions
+                              .map((t) => t.id == txId ? newTx : t)
+                              .toList();
+                          messages[i] = m.copyWith(
+                            extractedTransaction:
+                                m.extractedTransaction?.id == txId ? newTx : m.extractedTransaction,
+                            extractedTransactions:
+                                m.extractedTransactions != null ? updatedList : null,
+                          );
+                        }
+                      }
                     });
+                    _saveMessages();
                     _updateChatState(() {});
                     Navigator.pop(ctx);
                   },
@@ -7280,11 +7438,26 @@ class _MainChassisState extends State<MainChassis>
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              _selectedImage!.name,
-              style: GoogleFonts.outfit(
-                  color: colors.text, fontSize: 11),
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _selectedImage!.name,
+                  style: GoogleFonts.outfit(
+                      color: colors.text, fontSize: 11),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (_selectedImageSizeLabel != null)
+                  Text(
+                    _selectedImageSizeLabel!,
+                    style: GoogleFonts.outfit(
+                      color: colors.green,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
             ),
           ),
           GestureDetector(

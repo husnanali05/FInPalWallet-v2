@@ -56,7 +56,25 @@ test('parseLocalChatFallback extracts expense, income, transport, and chat-only 
   const chatOnly = parseLocalChatFallback('halo', '2026-12-05', 'id');
   assert.equal(chatOnly.amount, 0);
   assert.equal(chatOnly.category, 'Others');
+  assert.equal(chatOnly.transactions.length, 0);
   assert.ok(chatOnly.reply.length > 0);
+});
+
+test('parseLocalChatFallback extracts multiple transactions in a single message', () => {
+  const twoItems = parseLocalChatFallback('tadi beli kopi 25k sama naik gojek 18k', '2026-12-06', 'id');
+  assert.equal(twoItems.transactions.length, 2);
+  assert.equal(twoItems.transactions[0].amount, 25000);
+  assert.equal(twoItems.transactions[0].category, 'Food');
+  assert.equal(twoItems.transactions[1].amount, 18000);
+  assert.equal(twoItems.transactions[1].category, 'Transport');
+
+  const threeItems = parseLocalChatFallback('gaji 5jt, bayar kos 1.5jt dan bensin 50rb', '2026-12-06', 'id');
+  assert.equal(threeItems.transactions.length, 3);
+  assert.equal(threeItems.transactions[0].type, 'income');
+  assert.equal(threeItems.transactions[0].amount, 5000000);
+  assert.equal(threeItems.transactions[1].amount, 1500000);
+  assert.equal(threeItems.transactions[2].amount, 50000);
+  assert.equal(threeItems.transactions[2].category, 'Transport');
 });
 
 test('buildLocalCritiqueFallback returns 3 non-empty friendly tips', () => {
