@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 // ignore: avoid_web_libraries_in_flutter, deprecated_member_use
@@ -15,18 +16,22 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models/models.dart';
 import 'screens/category_detail_screen.dart';
+import 'screens/cloud_sync_screen.dart';
 import 'screens/hutang_piutang_screen.dart';
 import 'screens/kelola_akun_screen.dart';
 import 'screens/manajemen_kategori_screen.dart';
 import 'screens/tambah_transaksi_screen.dart';
 import 'screens/target_tabungan_screen.dart';
 import 'services/ai_service.dart';
+import 'services/supabase_sync_service.dart';
 import 'utils/amount_parser.dart';
 import 'utils/api_config.dart';
 import 'utils/finance_calculators.dart';
 import 'utils/formatters.dart';
 import 'utils/storage_guard.dart';
 import 'utils/theme.dart';
+import 'utils/vault_snapshot.dart';
+import 'utils/web_file_helper.dart';
 import 'widgets/common_widgets.dart';
 import 'widgets/finance_painters.dart';
 
@@ -105,9 +110,17 @@ class _MainChassisState extends State<MainChassis>
   double bankBalance = 0.0;
   double eWalletBalance = 0.0;
 
-  // API config
+  // API & Cloud Sync config
   String baseServerUrl = 'http://10.0.2.2:3000';
   final AiService _aiService = AiService();
+  final SupabaseSyncService _syncService = SupabaseSyncService();
+  CloudConfig _cloudConfig = CloudConfig.disabled;
+  CloudSession? _cloudSession;
+  DateTime? _lastSyncedAt;
+  bool _autoSyncEnabled = true;
+  bool _isSyncingCloud = false;
+  String? _syncStatusError;
+  Timer? _syncDebounceTimer;
 
   // Temporary UI states
   bool isProcessingChat = false;
@@ -238,6 +251,7 @@ class _MainChassisState extends State<MainChassis>
 
   @override
   void dispose() {
+    _syncDebounceTimer?.cancel();
     _pageController.dispose();
     _laporanMetricPageCtrl.dispose();
 
@@ -419,7 +433,331 @@ class _MainChassisState extends State<MainChassis>
           );
         } catch (_) {}
       }
+
+      _autoSyncEnabled = prefs.getBool(SupabaseSyncService.autoSyncPrefsKey) ?? true;
+      final lastSyncRaw = prefs.getString(SupabaseSyncService.lastSyncPrefsKey);
+      if (lastSyncRaw != null && lastSyncRaw.isNotEmpty) {
+        _lastSyncedAt = DateTime.tryParse(lastSyncRaw);
+      }
     });
+
+    await _initCloudSync();
+  }
+
+  Future<void> _initCloudSync() async {
+    try {
+      final savedSession = await _syncService.loadSavedSession();
+      final config = await _syncService.fetchCloudConfig(_resolveApiBaseUrl());
+      if (!mounted) return;
+      setState(() {
+        _cloudConfig = config;
+        _cloudSession = savedSession;
+      });
+    } catch (_) {}
+  }
+
+  Future<VaultSnapshot> _buildCurrentVaultSnapshot() async {
+    final prefs = await SharedPreferences.getInstance();
+    final goalsStr = prefs.getString('finpal_savings_goals') ?? '[]';
+    final List<SavingsGoal> goals = [];
+    try {
+      final decoded = jsonDecode(goalsStr) as List<dynamic>;
+      for (final item in decoded) {
+        if (item is Map) {
+          goals.add(SavingsGoal.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    } catch (_) {}
+
+    return VaultSnapshot(
+      schemaVersion: VaultSnapshot.currentSchemaVersion,
+      exportedAt: DateTime.now().toUtc().toIso8601String(),
+      appVersion: '2.0.0',
+      transactions: List<Transaction>.from(transactions),
+      budgets: List<Budget>.from(budgets),
+      userAccounts: List<FinAccount>.from(userAccounts),
+      userCategories: List<Map<String, dynamic>>.from(_userCategories),
+      savingsGoals: goals,
+      hutangPiutang: List<Map<String, dynamic>>.from(_hutangPiutangList),
+      messages: List<ChatMessage>.from(messages),
+      currentSavings: currentSavings,
+      dailyLimit: dailyLimit,
+      dailySpendingGoal: dailySpendingGoal,
+      savingsTarget: savingsTarget,
+      monthlyBudgetLimit: monthlyBudgetLimit,
+      cashBalance: cashBalance,
+      bankBalance: bankBalance,
+      eWalletBalance: eWalletBalance,
+      appLanguage: _appLanguage,
+      appCurrency: _appCurrency,
+      isDark: isDark,
+    );
+  }
+
+  Future<void> _applyVaultSnapshot(VaultSnapshot snap) async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      transactions = List<Transaction>.from(snap.transactions);
+      budgets = List<Budget>.from(snap.budgets);
+      if (snap.userAccounts.isNotEmpty) {
+        userAccounts = List<FinAccount>.from(snap.userAccounts);
+      }
+      if (snap.userCategories.isNotEmpty) {
+        _userCategories = List<Map<String, dynamic>>.from(snap.userCategories);
+        globalUserCategories = _userCategories;
+      }
+      _hutangPiutangList = List<Map<String, dynamic>>.from(snap.hutangPiutang);
+      if (snap.messages.isNotEmpty) {
+        messages = List<ChatMessage>.from(snap.messages);
+      }
+      currentSavings = snap.currentSavings;
+      dailyLimit = snap.dailyLimit;
+      dailySpendingGoal = snap.dailySpendingGoal;
+      savingsTarget = snap.savingsTarget;
+      monthlyBudgetLimit = snap.monthlyBudgetLimit;
+      cashBalance = snap.cashBalance;
+      bankBalance = snap.bankBalance;
+      eWalletBalance = snap.eWalletBalance;
+      _appLanguage = snap.appLanguage;
+      _appCurrency = snap.appCurrency;
+      globalAppCurrency = _appCurrency;
+      isDark = snap.isDark;
+    });
+
+    await prefs.setString(
+      'finpal_txs',
+      jsonEncode(StorageGuard.prepareTransactionsForStorage(transactions)),
+    );
+    await prefs.setString('finpal_budgets', jsonEncode(budgets.map((b) => b.toJson()).toList()));
+    await prefs.setString('finpal_user_accounts', jsonEncode(userAccounts.map((a) => a.toJson()).toList()));
+    await prefs.setString('finpal_user_categories', jsonEncode(_userCategories));
+    await prefs.setString('finpal_savings_goals', jsonEncode(snap.savingsGoals.map((g) => g.toJson()).toList()));
+    await prefs.setString('finpal_hutang_piutang', jsonEncode(_hutangPiutangList));
+    await prefs.setString('finpal_msgs', jsonEncode(messages.map((m) => m.toJson()).toList()));
+    await prefs.setDouble('finpal_current_savings', currentSavings);
+    await prefs.setDouble('finpal_daily_limit', dailyLimit);
+    await prefs.setDouble('finpal_daily_spending_goal', dailySpendingGoal);
+    await prefs.setDouble('finpal_savings_target', savingsTarget);
+    await prefs.setDouble('finpal_monthly_budget', monthlyBudgetLimit);
+    await prefs.setDouble('finpal_cash_balance', cashBalance);
+    await prefs.setDouble('finpal_bank_balance', bankBalance);
+    await prefs.setDouble('finpal_ewallet_balance', eWalletBalance);
+    await prefs.setString('finpal_app_language', _appLanguage);
+    await prefs.setString('finpal_app_currency', _appCurrency);
+    await prefs.setBool('finpal_theme_dark', isDark);
+  }
+
+  Future<CloudSession> _ensureValidCloudSession(CloudSession session) async {
+    if (!session.isExpiredOrExpiringSoon) return session;
+    final refreshed = await _syncService.refreshSession(
+      config: _cloudConfig,
+      session: session,
+    );
+    if (mounted) {
+      setState(() => _cloudSession = refreshed);
+    }
+    return refreshed;
+  }
+
+  void _scheduleCloudSync() {
+    if (_cloudSession == null || !_autoSyncEnabled || !_cloudConfig.enabled) return;
+    _syncDebounceTimer?.cancel();
+    _syncDebounceTimer = Timer(const Duration(seconds: 3), () {
+      _pushCurrentVaultSilently();
+    });
+  }
+
+  Future<void> _pushCurrentVaultSilently() async {
+    final session = _cloudSession;
+    if (session == null || !_cloudConfig.enabled || _isSyncingCloud) return;
+    try {
+      if (mounted) setState(() => _isSyncingCloud = true);
+      final validSession = await _ensureValidCloudSession(session);
+      final snap = await _buildCurrentVaultSnapshot();
+      final syncedAt = await _syncService.pushVault(
+        config: _cloudConfig,
+        session: validSession,
+        snapshot: snap,
+        deviceId: kIsWeb ? 'web' : 'mobile',
+      );
+      if (mounted) {
+        setState(() {
+          _lastSyncedAt = syncedAt;
+          _syncStatusError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _syncStatusError = 'Sync tertunda: ${e.toString()}');
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncingCloud = false);
+    }
+  }
+
+  Future<VaultMergeStrategy> _promptMergeStrategyDialog() async {
+    final isEn = _appLanguage == 'en';
+    final colors = NectarTheme(isDark);
+    final selected = await showDialog<VaultMergeStrategy>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          isEn ? 'Sync Local & Cloud Data' : 'Gabungkan Data Lokal & Cloud',
+          style: GoogleFonts.outfit(color: colors.text, fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        content: Text(
+          isEn
+              ? 'We found existing data both on this device (Guest Mode) and in your Cloud account. How would you like to sync?'
+              : 'Ditemukan data di perangkat ini (Mode Tamu) dan di akun Cloud Anda. Pilih metode sinkronisasi:',
+          style: GoogleFonts.outfit(color: colors.textSub, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, VaultMergeStrategy.useCloud),
+            child: Text(
+              isEn ? 'Use Cloud Data' : 'Pakai Data Cloud',
+              style: GoogleFonts.outfit(color: colors.textSub),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, VaultMergeStrategy.overwriteCloud),
+            child: Text(
+              isEn ? 'Overwrite Cloud' : 'Timpa Cloud',
+              style: GoogleFonts.outfit(color: colors.amber, fontWeight: FontWeight.w600),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: colors.accent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, VaultMergeStrategy.merge),
+            child: Text(
+              isEn ? 'Merge Both (Recommended)' : 'Gabungkan (Disarankan)',
+              style: GoogleFonts.outfit(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    return selected ?? VaultMergeStrategy.merge;
+  }
+
+  Future<void> _reconcileOnLogin(CloudSession session) async {
+    final remote = await _syncService.pullVault(config: _cloudConfig, session: session);
+    final local = await _buildCurrentVaultSnapshot();
+
+    if (remote != null) {
+      VaultMergeStrategy strategy = VaultMergeStrategy.useCloud;
+      if (local.hasUserData && mounted) {
+        strategy = await _promptMergeStrategyDialog();
+      }
+      final resolved = VaultMergeEngine.resolve(
+        local: local,
+        remote: remote.snapshot,
+        strategy: strategy,
+      );
+      await _applyVaultSnapshot(resolved);
+      if (strategy != VaultMergeStrategy.useCloud) {
+        final syncedAt = await _syncService.pushVault(
+          config: _cloudConfig,
+          session: session,
+          snapshot: resolved,
+          deviceId: kIsWeb ? 'web' : 'mobile',
+        );
+        if (mounted) setState(() => _lastSyncedAt = syncedAt);
+      } else if (mounted) {
+        setState(() => _lastSyncedAt = remote.updatedAt);
+      }
+    } else if (local.hasUserData) {
+      final syncedAt = await _syncService.pushVault(
+        config: _cloudConfig,
+        session: session,
+        snapshot: local,
+        deviceId: kIsWeb ? 'web' : 'mobile',
+      );
+      if (mounted) setState(() => _lastSyncedAt = syncedAt);
+    }
+  }
+
+  Future<void> _handleCloudSignIn(String email, String password) async {
+    final session = await _syncService.signIn(
+      config: _cloudConfig,
+      email: email,
+      password: password,
+    );
+    if (!mounted) return;
+    setState(() {
+      _cloudSession = session;
+      _syncStatusError = null;
+    });
+    await _reconcileOnLogin(session);
+  }
+
+  Future<void> _handleCloudSignUp(String email, String password) async {
+    final session = await _syncService.signUp(
+      config: _cloudConfig,
+      email: email,
+      password: password,
+    );
+    if (!mounted) return;
+    setState(() {
+      _cloudSession = session;
+      _syncStatusError = null;
+    });
+    await _reconcileOnLogin(session);
+  }
+
+  Future<void> _handleCloudSignOut() async {
+    final session = _cloudSession;
+    if (session != null) {
+      await _syncService.signOut(config: _cloudConfig, session: session);
+    }
+    _syncDebounceTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _cloudSession = null;
+        _syncStatusError = null;
+      });
+    }
+  }
+
+  Future<void> _handleSyncNow() async {
+    final session = _cloudSession;
+    if (session == null) return;
+    setState(() => _isSyncingCloud = true);
+    try {
+      final validSession = await _ensureValidCloudSession(session);
+      final remote = await _syncService.pullVault(config: _cloudConfig, session: validSession);
+      final local = await _buildCurrentVaultSnapshot();
+      final resolved = remote != null
+          ? VaultMergeEngine.resolve(
+              local: local,
+              remote: remote.snapshot,
+              strategy: VaultMergeStrategy.merge,
+            )
+          : local;
+      await _applyVaultSnapshot(resolved);
+      final syncedAt = await _syncService.pushVault(
+        config: _cloudConfig,
+        session: validSession,
+        snapshot: resolved,
+        deviceId: kIsWeb ? 'web' : 'mobile',
+      );
+      if (mounted) {
+        setState(() {
+          _lastSyncedAt = syncedAt;
+          _syncStatusError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _syncStatusError = e.toString());
+      }
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _isSyncingCloud = false);
+    }
   }
 
   void _setDefaultCategories() {
@@ -585,6 +923,7 @@ class _MainChassisState extends State<MainChassis>
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('finpal_user_categories', jsonEncode(_userCategories));
     globalUserCategories = _userCategories;
+    _scheduleCloudSync();
   }
 
   void _setDefaultAccounts() {
@@ -619,6 +958,7 @@ class _MainChassisState extends State<MainChassis>
       final prefs = await SharedPreferences.getInstance();
       final safeList = StorageGuard.prepareTransactionsForStorage(transactions);
       await prefs.setString('finpal_txs', jsonEncode(safeList));
+      _scheduleCloudSync();
     } catch (e) {
       debugPrint('Failed to save transactions safely: $e');
     }
@@ -636,18 +976,21 @@ class _MainChassisState extends State<MainChassis>
         'finpal_budgets',
         jsonEncode(
             budgets.map((e) => e.toJson()).toList()));
+    _scheduleCloudSync();
   }
 
   Future<void> _saveHutangPiutangList() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
         'finpal_hutang_piutang', jsonEncode(_hutangPiutangList));
+    _scheduleCloudSync();
   }
 
   Future<void> _saveAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('finpal_user_accounts',
         jsonEncode(userAccounts.map((a) => a.toJson()).toList()));
+    _scheduleCloudSync();
   }
 
   // ==========================================
@@ -7870,6 +8213,63 @@ class _MainChassisState extends State<MainChassis>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
       children: [
+        // AKUN & CLOUD SYNC
+        _buildNewSettingsSectionHeader(colors, isEn ? 'ACCOUNT & CLOUD SYNC' : 'AKUN & CLOUD SYNC'),
+        _buildSettingsGroupCard(colors, [
+          _buildSettingsItemTile(
+            colors: colors,
+            title: _cloudSession != null
+                ? (_isSyncingCloud
+                    ? (isEn ? 'Syncing Cloud...' : 'Menyinkronkan...')
+                    : (isEn ? 'Cloud Sync Active' : 'Cloud Sync Aktif'))
+                : (isEn ? 'Guest Mode (Offline-First)' : 'Mode Tamu (Offline-First)'),
+            subtitle: _cloudSession != null
+                ? '${_cloudSession!.email}${_lastSyncedAt != null ? ' • ${DateFormat('dd MMM HH:mm').format(_lastSyncedAt!.toLocal())}' : ''}'
+                : (isEn
+                    ? 'Sign in with Supabase Free Tier to sync across devices'
+                    : 'Masuk dengan Supabase Gratis untuk sinkronisasi antar perangkat'),
+            icon: _cloudSession != null ? Icons.cloud_done_rounded : Icons.person_outline_rounded,
+            iconBgColor: _cloudSession != null ? const Color(0xFFE6F4EA) : const Color(0xFFEDE9FE),
+            iconColor: _cloudSession != null ? const Color(0xFF1E8E3E) : colors.accent,
+            onTap: () async {
+              final localSnap = await _buildCurrentVaultSnapshot();
+              if (!mounted) return;
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => CloudSyncScreen(
+                    isDark: isDark,
+                    appLanguage: _appLanguage,
+                    cloudConfig: _cloudConfig,
+                    session: _cloudSession,
+                    lastSyncedAt: _lastSyncedAt,
+                    autoSyncEnabled: _autoSyncEnabled,
+                    isSyncing: _isSyncingCloud,
+                    localHasData: localSnap.hasUserData,
+                    syncError: _syncStatusError,
+                    onSignIn: _handleCloudSignIn,
+                    onSignUp: _handleCloudSignUp,
+                    onSignOut: _handleCloudSignOut,
+                    onSyncNow: _handleSyncNow,
+                    onToggleAutoSync: (val) async {
+                      setState(() => _autoSyncEnabled = val);
+                      await _savePreference(SupabaseSyncService.autoSyncPrefsKey, val);
+                    },
+                    onSaveCustomConfig: (url, key) async {
+                      await _syncService.saveCustomConfig(supabaseUrl: url, supabaseAnonKey: key);
+                      final refreshed = await _syncService.fetchCloudConfig(_resolveApiBaseUrl());
+                      if (mounted) {
+                        setState(() => _cloudConfig = refreshed);
+                      }
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ]),
+        const SizedBox(height: 12),
+
         // MANAJEMEN DATA
         _buildNewSettingsSectionHeader(colors, isEn ? 'DATA MANAGEMENT' : 'MANAJEMEN DATA'),
         _buildSettingsGroupCard(colors, [
@@ -8044,8 +8444,8 @@ class _MainChassisState extends State<MainChassis>
           ),
           _buildSettingsItemTile(
             colors: colors,
-            title: isEn ? 'Backup Data' : 'Cadangkan Data',
-            subtitle: isEn ? 'Save your data manually' : 'Simpan data Anda secara manual',
+            title: isEn ? 'Backup Data (.json)' : 'Cadangkan Data (.json)',
+            subtitle: isEn ? 'Download .json file or copy backup' : 'Unduh file .json atau salin cadangan',
             icon: Icons.cloud_upload_rounded,
             iconBgColor: const Color(0xFFE8F0FE),
             iconColor: const Color(0xFF1A73E8),
@@ -8053,8 +8453,8 @@ class _MainChassisState extends State<MainChassis>
           ),
           _buildSettingsItemTile(
             colors: colors,
-            title: isEn ? 'Restore Data' : 'Pulihkan Data',
-            subtitle: isEn ? 'Restore data from backup file' : 'Pulihkan data dari file backup',
+            title: isEn ? 'Restore Data (.json / Base64)' : 'Pulihkan Data (.json / Base64)',
+            subtitle: isEn ? 'Import .json file or paste backup code' : 'Impor file .json atau tempel kode cadangan',
             icon: Icons.cloud_download_rounded,
             iconBgColor: const Color(0xFFFEF7E0),
             iconColor: const Color(0xFFF9AB00),
@@ -8074,9 +8474,16 @@ class _MainChassisState extends State<MainChassis>
               ),
               const SizedBox(height: 4),
               Text(
-                'Semua data disimpan secara lokal  •  Tanpa sinkronisasi awan',
+                _cloudSession != null
+                    ? (isEn
+                        ? 'Cloud Sync active (${_cloudSession!.email}) • Supabase Free Tier'
+                        : 'Cloud Sync aktif (${_cloudSession!.email}) • Supabase Gratis')
+                    : (isEn
+                        ? 'Guest Mode • Data stored locally on this device'
+                        : 'Mode Tamu • Data tersimpan aman di perangkat ini'),
+                textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
-                  color: colors.textMuted.withValues(alpha: 0.5),
+                  color: colors.textMuted.withValues(alpha: 0.65),
                   fontSize: 11,
                 ),
               ),
@@ -9012,27 +9419,9 @@ class _MainChassisState extends State<MainChassis>
   Future<void> _showBackupDataDialog(NectarTheme colors) async {
     final isEn = _appLanguage == 'en';
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final goalsStr = prefs.getString('finpal_savings_goals') ?? '[]';
-      final List<dynamic> goalsJson = jsonDecode(goalsStr);
-
-      final backupMap = {
-        'transactions': transactions.map((t) => t.toJson()).toList(),
-        'budgets': budgets.map((b) => b.toJson()).toList(),
-        'cash': cashBalance,
-        'bank': bankBalance,
-        'ewallet': eWalletBalance,
-        'dailyLimit': dailyLimit,
-        'savingsTarget': savingsTarget,
-        'monthlyBudgetLimit': monthlyBudgetLimit,
-        'userCategories': _userCategories,
-        'userAccounts': userAccounts.map((a) => a.toJson()).toList(),
-        'hutangPiutang': _hutangPiutangList,
-        'savingsGoals': goalsJson,
-        'messages': messages.map((m) => m.toJson()).toList(),
-      };
-      final backupStr = base64Encode(utf8.encode(jsonEncode(backupMap)));
-      Clipboard.setData(ClipboardData(text: backupStr));
+      final snap = await _buildCurrentVaultSnapshot();
+      final jsonStr = snap.toPrettyJson(sanitizeReceipts: true);
+      final fileName = 'finpal-backup-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.json';
 
       if (!mounted) return;
       showDialog(
@@ -9045,20 +9434,62 @@ class _MainChassisState extends State<MainChassis>
               children: [
                 Icon(Icons.cloud_upload_rounded, color: colors.green),
                 const SizedBox(width: 8),
-                Text(isEn ? 'Backup Successful' : 'Cadangkan Berhasil', style: GoogleFonts.outfit(color: colors.text, fontWeight: FontWeight.bold, fontSize: 16)),
+                Expanded(
+                  child: Text(
+                    isEn ? 'Backup Data (v2 JSON)' : 'Cadangkan Data (v2 JSON)',
+                    style: GoogleFonts.outfit(color: colors.text, fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
               ],
             ),
             content: Text(
               isEn
-                  ? 'Your backup data code has been copied to Clipboard! 📋\n\nKeep this code safe. You can paste it later in the "Restore Data" menu to recover your data.'
-                  : 'Kode cadangan data Anda telah disalin ke Clipboard! 📋\n\nSimpan kode ini di tempat aman. Anda bisa menempelkannya nanti di menu "Pulihkan Data" untuk memulihkan data Anda.',
+                  ? 'Export ${snap.transactions.length} transactions, ${snap.budgets.length} budgets, and ${snap.savingsGoals.length} savings goals into a portable .json file.'
+                  : 'Ekspor ${snap.transactions.length} transaksi, ${snap.budgets.length} anggaran, dan ${snap.savingsGoals.length} target tabungan ke file .json portabel.',
               style: GoogleFonts.outfit(color: colors.textSub, fontSize: 13),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('OK', style: GoogleFonts.outfit(color: colors.accent, fontWeight: FontWeight.bold)),
+                child: Text(isEn ? 'Close' : 'Tutup', style: GoogleFonts.outfit(color: colors.textMuted)),
               ),
+              TextButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: jsonStr));
+                  Navigator.pop(ctx);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        backgroundColor: colors.green,
+                        content: Text(isEn ? 'JSON backup copied to clipboard! 📋' : 'Backup JSON disalin ke clipboard! 📋'),
+                      ),
+                    );
+                  }
+                },
+                child: Text(isEn ? 'Copy JSON' : 'Salin JSON', style: GoogleFonts.outfit(color: colors.accent, fontWeight: FontWeight.w600)),
+              ),
+              if (supportsDirectJsonFileTransfer)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: colors.accent, foregroundColor: Colors.white),
+                  onPressed: () {
+                    final ok = downloadJsonFile(fileName, jsonStr);
+                    Navigator.pop(ctx);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: ok ? colors.green : colors.red,
+                          content: Text(
+                            ok
+                                ? (isEn ? 'Downloaded $fileName ✅' : 'Berhasil mengunduh $fileName ✅')
+                                : (isEn ? 'Download failed' : 'Gagal mengunduh file'),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: Text(isEn ? 'Download .json' : 'Unduh .json', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+                ),
             ],
           );
         },
@@ -9075,145 +9506,145 @@ class _MainChassisState extends State<MainChassis>
   void _showRestoreDataDialog(NectarTheme colors) {
     final isEn = _appLanguage == 'en';
     final textCtrl = TextEditingController();
+    bool mergeMode = true;
+
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: colors.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              Icon(Icons.cloud_download_rounded, color: colors.orange),
-              const SizedBox(width: 8),
-              Text(isEn ? 'Restore Data' : 'Pulihkan Data', style: GoogleFonts.outfit(color: colors.text, fontWeight: FontWeight.bold, fontSize: 16)),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                isEn
-                    ? 'Paste your Base64 backup code that you saved earlier:'
-                    : 'Tempelkan kode cadangan (Base64) yang sudah Anda simpan sebelumnya:',
-                style: GoogleFonts.outfit(color: colors.textSub, fontSize: 12),
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: colors.card,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Row(
+                children: [
+                  Icon(Icons.cloud_download_rounded, color: colors.orange),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isEn ? 'Restore Backup' : 'Pulihkan Cadangan',
+                      style: GoogleFonts.outfit(color: colors.text, fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: textCtrl,
-                maxLines: 4,
-                style: GoogleFonts.outfit(color: colors.text, fontSize: 11),
-                decoration: InputDecoration(
-                  hintText: isEn ? 'Paste code here...' : 'Tempel kode di sini...',
-                  hintStyle: GoogleFonts.outfit(color: colors.textMuted, fontSize: 11),
-                  filled: true,
-                  fillColor: colors.elevatedCard,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.border)),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isEn
+                          ? 'Upload a .json backup file or paste JSON / legacy Base64 backup code:'
+                          : 'Pilih file backup .json atau tempel teks JSON / kode Base64 lama:',
+                      style: GoogleFonts.outfit(color: colors.textSub, fontSize: 12),
+                    ),
+                    if (supportsDirectJsonFileTransfer) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.accent,
+                          side: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
+                        ),
+                        onPressed: () async {
+                          final content = await pickJsonFileContent();
+                          if (content != null && content.trim().isNotEmpty) {
+                            setDialogState(() {
+                              textCtrl.text = content;
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.upload_file_rounded, size: 16),
+                        label: Text(
+                          isEn ? 'Choose .json File' : 'Pilih File .json',
+                          style: GoogleFonts.outfit(fontWeight: FontWeight.w600, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: textCtrl,
+                      maxLines: 4,
+                      style: GoogleFonts.outfit(color: colors.text, fontSize: 11),
+                      decoration: InputDecoration(
+                        hintText: isEn ? 'Paste .json or Base64 code here...' : 'Tempel JSON atau kode Base64 di sini...',
+                        hintStyle: GoogleFonts.outfit(color: colors.textMuted, fontSize: 11),
+                        filled: true,
+                        fillColor: colors.elevatedCard,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.border)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      activeColor: colors.accent,
+                      title: Text(
+                        isEn ? 'Merge with current data' : 'Gabungkan dengan data saat ini',
+                        style: GoogleFonts.outfit(color: colors.text, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        mergeMode
+                            ? (isEn ? 'Keeps existing items & avoids duplicates' : 'Menjaga data saat ini tanpa duplikasi')
+                            : (isEn ? 'Replaces all local data with backup' : 'Menimpa seluruh data lokal dengan backup'),
+                        style: GoogleFonts.outfit(color: colors.textSub, fontSize: 11),
+                      ),
+                      value: mergeMode,
+                      onChanged: (v) => setDialogState(() => mergeMode = v),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(isEn ? 'Cancel' : 'Batal', style: GoogleFonts.outfit(color: colors.textMuted)),
-            ),
-            TextButton(
-              onPressed: () async {
-                final input = textCtrl.text.trim();
-                if (input.isEmpty) return;
-                try {
-                  final decodedStr = utf8.decode(base64Decode(input));
-                  final Map<String, dynamic> backupMap = jsonDecode(decodedStr);
-                  final prefs = await SharedPreferences.getInstance();
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(isEn ? 'Cancel' : 'Batal', style: GoogleFonts.outfit(color: colors.textMuted)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: colors.accent, foregroundColor: Colors.white),
+                  onPressed: () async {
+                    final input = textCtrl.text.trim();
+                    if (input.isEmpty) return;
+                    try {
+                      final imported = VaultSnapshot.parseBackupInput(input);
+                      final localSnap = await _buildCurrentVaultSnapshot();
+                      final resolved = mergeMode
+                          ? VaultMergeEngine.resolve(
+                              local: localSnap,
+                              remote: imported,
+                              strategy: VaultMergeStrategy.merge,
+                            )
+                          : imported;
+                      await _applyVaultSnapshot(resolved);
+                      _scheduleCloudSync();
 
-                  setState(() {
-                    if (backupMap.containsKey('transactions')) {
-                      final List<dynamic> txList = backupMap['transactions'];
-                      transactions = txList.map((e) => Transaction.fromJson(e)).toList();
+                      if (ctx.mounted) {
+                        Navigator.pop(ctx);
+                      }
+                      if (mounted) {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: colors.green,
+                            content: Text(isEn ? 'Backup successfully restored! 🎉' : 'Data berhasil dipulihkan! 🎉'),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: colors.red,
+                            content: Text(isEn ? 'Invalid backup: $e' : 'Backup tidak valid: $e'),
+                          ),
+                        );
+                      }
                     }
-                    if (backupMap.containsKey('budgets')) {
-                      final List<dynamic> bgList = backupMap['budgets'];
-                      budgets = bgList.map((e) => Budget.fromJson(e)).toList();
-                    }
-                    if (backupMap.containsKey('cash')) {
-                      cashBalance = (backupMap['cash'] as num).toDouble();
-                    }
-                    if (backupMap.containsKey('bank')) {
-                      bankBalance = (backupMap['bank'] as num).toDouble();
-                    }
-                    if (backupMap.containsKey('ewallet')) {
-                      eWalletBalance = (backupMap['ewallet'] as num).toDouble();
-                    }
-                    if (backupMap.containsKey('dailyLimit')) {
-                      dailyLimit = (backupMap['dailyLimit'] as num).toDouble();
-                    }
-                    if (backupMap.containsKey('savingsTarget')) {
-                      savingsTarget = (backupMap['savingsTarget'] as num).toDouble();
-                    }
-                    if (backupMap.containsKey('monthlyBudgetLimit')) {
-                      monthlyBudgetLimit = (backupMap['monthlyBudgetLimit'] as num).toDouble();
-                    }
-                    if (backupMap.containsKey('userCategories')) {
-                      final List<dynamic> catList = backupMap['userCategories'];
-                      _userCategories = List<Map<String, dynamic>>.from(catList);
-                      globalUserCategories = _userCategories;
-                    }
-                    if (backupMap.containsKey('userAccounts')) {
-                      final List<dynamic> accList = backupMap['userAccounts'];
-                      userAccounts = accList.map((e) => FinAccount.fromJson(e)).toList();
-                    }
-                    if (backupMap.containsKey('hutangPiutang')) {
-                      final List<dynamic> hpList = backupMap['hutangPiutang'];
-                      _hutangPiutangList = List<Map<String, dynamic>>.from(hpList);
-                    }
-                    if (backupMap.containsKey('messages')) {
-                      final List<dynamic> msgList = backupMap['messages'];
-                      messages = msgList.map((e) => ChatMessage.fromJson(e)).toList();
-                    }
-                  });
-
-                  // Save all restored values to shared preferences
-                  _saveBudgets();
-                  _savePreference('finpal_cash_balance', cashBalance);
-                  _savePreference('finpal_bank_balance', bankBalance);
-                  _savePreference('finpal_ewallet_balance', eWalletBalance);
-                  _savePreference('finpal_daily_limit', dailyLimit);
-                  _savePreference('finpal_savings_target', savingsTarget);
-                  _savePreference('finpal_monthly_budget', monthlyBudgetLimit);
-                  _savePreference('finpal_hutang_piutang', jsonEncode(_hutangPiutangList));
-                  _saveCategories();
-                  _saveAccounts();
-
-                  if (backupMap.containsKey('savingsGoals')) {
-                    await prefs.setString('finpal_savings_goals', jsonEncode(backupMap['savingsGoals']));
-                  }
-
-                  final List<Map<String, dynamic>> txJson = transactions.map((t) => t.toJson()).toList();
-                  _savePreference('finpal_txs', jsonEncode(txJson));
-
-                  final List<Map<String, dynamic>> msgJson = messages.map((m) => m.toJson()).toList();
-                  _savePreference('finpal_msgs', jsonEncode(msgJson));
-
-                  if (ctx.mounted) {
-                    Navigator.pop(ctx);
-                  }
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(backgroundColor: Colors.green, content: Text(isEn ? 'Data successfully restored! 🎉' : 'Data berhasil dipulihkan! 🎉')),
-                    );
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(backgroundColor: colors.red, content: Text(isEn ? 'Invalid backup code: $e' : 'Kode cadangan tidak valid: $e')),
-                    );
-                  }
-                }
-              },
-              child: Text(isEn ? 'Restore' : 'Pulihkan', style: GoogleFonts.outfit(color: colors.accent, fontWeight: FontWeight.bold)),
-            ),
-          ],
+                  },
+                  child: Text(isEn ? 'Restore' : 'Pulihkan', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            );
+          },
         );
       },
     );

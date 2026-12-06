@@ -4,7 +4,15 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1 & Fase 2)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1)
+
+### Added (Fase 3 P1: Guest Mode, Supabase Cloud Sync & Versioned `.json` Backup)
+- Skema database PostgreSQL + Row Level Security (`supabase/schema.sql`) untuk tabel `public.finpal_vaults` (terisolasi per `auth.uid() = user_id`) dan panduan setup gratis 2 menit (`docs/SUPABASE_SETUP.md`).
+- Endpoint backend `GET /api/config` (`api/config.ts`, dimount di `server.ts`) untuk menyuplai `supabaseUrl` & `supabaseAnonKey` secara aman tanpa membocorkan `SUPABASE_SERVICE_ROLE_KEY` atau API key AI.
+- Model snapshot berversi (`VaultSnapshot` v2 + backward compatibility kode Base64 v1) dan `VaultMergeEngine` (`lib/utils/vault_snapshot.dart`) untuk merge Guest → Cloud bebas duplikasi (transactions, budgets per category+period, accounts, savings goals + history logs, hutang/piutang, categories).
+- Layanan `SupabaseSyncService` (`lib/services/supabase_sync_service.dart`) dengan Auth (Sign Up, Sign In, Refresh Token, Sign Out), Pull/Push Cloud Vault, debounced auto-sync, serta dukungan konfigurasi manual.
+- Layar baru `CloudSyncScreen` (`lib/screens/cloud_sync_screen.dart`), kartu status **Akun & Cloud Sync** di Settings, dialog pilihan konflik login (*Gabungkan*, *Pakai Cloud*, *Timpa Cloud*), serta upgrade Backup/Restore menjadi Download/Pilih File `.json` di Web (`lib/utils/web_file_helper*.dart`).
+- Test suite baru: `test/vault_snapshot_test.dart`, `test/supabase_sync_service_test.dart`, `test/cloud_sync_widget_test.dart`, serta test `/api/config` di `tests/backend/apiHandlers.test.ts`.
 
 ### Fixed (Fase 2: Bug Fixes & Layout Hardening)
 - **`ERR-004`:** Menambahkan guard `dailyLimit > 0` dan `dailySpendingGoal > 0` di `SpendingAlertEvaluator` (`lib/utils/finance_calculators.dart`) agar user baru tidak terkena false-alarm batas harian.

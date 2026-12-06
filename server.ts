@@ -13,6 +13,7 @@ import type { ApiRequest, ApiResponse } from './api/_lib/types';
 import chatHandler from './api/ai/chat';
 import critiqueHandler from './api/ai/critique';
 import receiptHandler from './api/ai/receipt';
+import configHandler from './api/config';
 import healthHandler from './api/health';
 
 dotenv.config();
@@ -53,6 +54,10 @@ function toApiResponse(res: Response): ApiResponse {
 
 app.all('/api/health', async (req: Request, res: Response) => {
   await healthHandler(toApiRequest(req), toApiResponse(res));
+});
+
+app.all('/api/config', async (req: Request, res: Response) => {
+  await configHandler(toApiRequest(req), toApiResponse(res));
 });
 
 app.all('/api/ai/chat', async (req: Request, res: Response) => {

@@ -5,6 +5,7 @@ import type { ApiRequest, ApiResponse } from '../../api/_lib/types';
 import { createChatHandler } from '../../api/ai/chat';
 import { createCritiqueHandler } from '../../api/ai/critique';
 import { createReceiptHandler } from '../../api/ai/receipt';
+import configHandler from '../../api/config';
 import healthHandler from '../../api/health';
 
 function createMockRes() {
@@ -173,4 +174,49 @@ test('POST /api/ai/critique validates numeric fields and returns 3 critiques', a
   );
   assert.equal(okMock.getStatus(), 200);
   assert.equal((okMock.getJson().critiques as string[]).length, 3);
+});
+
+test('GET /api/config returns Supabase client status without leaking service or AI secrets', () => {
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevAnon = process.env.SUPABASE_ANON_KEY;
+  const prevService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevGem = process.env.GEMINI_API_KEY;
+
+  process.env.SUPABASE_URL = 'https://demo.supabase.co/';
+  process.env.SUPABASE_ANON_KEY = 'anon-public-key-123';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'super-secret-service-role';
+  process.env.GEMINI_API_KEY = 'super-secret-gemini';
+
+  try {
+    const mockEnabled = createMockRes();
+    configHandler({ method: 'GET', headers: {} }, mockEnabled.res);
+    assert.equal(mockEnabled.getStatus(), 200);
+    const body = mockEnabled.getJson();
+    assert.equal(body.cloudSyncEnabled, true);
+    assert.equal(body.supabaseUrl, 'https://demo.supabase.co');
+    assert.equal(body.supabaseAnonKey, 'anon-public-key-123');
+    assert.equal(JSON.stringify(body).includes('super-secret-service-role'), false);
+    assert.equal(JSON.stringify(body).includes('super-secret-gemini'), false);
+
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    const mockDisabled = createMockRes();
+    configHandler({ method: 'GET', headers: {} }, mockDisabled.res);
+    assert.equal(mockDisabled.getStatus(), 200);
+    assert.equal(mockDisabled.getJson().cloudSyncEnabled, false);
+    assert.equal(mockDisabled.getJson().supabaseUrl, '');
+
+    const mockMethod = createMockRes();
+    configHandler({ method: 'POST', headers: {} }, mockMethod.res);
+    assert.equal(mockMethod.getStatus(), 405);
+  } finally {
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevAnon;
+    if (prevService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
+    if (prevGem === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGem;
+  }
 });

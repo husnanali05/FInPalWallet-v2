@@ -7,8 +7,9 @@ class AppConstants {
   /// In development, Flutter runs on a separate port so we point to localhost:3000.
   static const String apiBaseUrl = '';
 
-  /// Health & 4-Tier Resilient AI Gateway endpoints
+  /// Health, Config & 4-Tier Resilient AI Gateway endpoints
   static const String healthEndpoint = '/api/health';
+  static const String configEndpoint = '/api/config';
   static const String aiChatEndpoint = '/api/ai/chat';
   static const String aiReceiptEndpoint = '/api/ai/receipt';
   static const String aiCritiqueEndpoint = '/api/ai/critique';

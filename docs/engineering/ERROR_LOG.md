@@ -29,6 +29,7 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 | `ERR-013` | 2026-12-05 | Baseline Toolchain Check | `P3` | `flutter analyze` temukan 3 info lint; `npm audit` sisa 2 moderate (`qs` via `express` 4.x) | `Open (NPM Moderate Only)` |
 | `ERR-014` | 2026-12-05 | CI Pipeline (`ci.yml`) | `P3` | `flutter analyze` exit code 1 pada `info` issues (sebelum Fase 2 membersihkan `ERR-013`) | `Fixed / Verified` |
 | `ERR-015` | 2026-12-06 | UI Layout (`lib/main.dart`) | `P1` | 3 `RenderFlex` overflow (11px TopBar, 1.3px BottomAppBar, 21px Home Header) tersembunyi sebelumnya | `Fixed / Verified` |
+| `ERR-016` | 2026-12-06 | Fase 3 P1 (`web_file_helper` & `CloudSyncScreen`) | `P2` | `allowInterop` undefined di `dart:js` & `SwitchListTile` dalam `DecoratedBox` tanpa `Material` | `Fixed / Verified` |
 
 ---
 
@@ -140,3 +141,10 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 - **Root Cause Analysis:** `Row` pada ketiga komponen tersebut tidak membungkus teks panjang / item navigasi dengan `Expanded` atau `Flexible` + `TextOverflow.ellipsis`, sehingga saat nama akun/font fallback lebih lebar, anak `Row` menembus batas kanan layar. Masalah ini sebelumnya tertutup oleh suppression di `widget_test.dart`.
 - **Solusi Terimplementasi:** Membungkus sisi kiri `_buildTopBar` dengan `Expanded` dan nama akun dengan `Flexible(..., overflow: TextOverflow.ellipsis)`, membungkus tiap `_buildNavItem` dengan `Expanded` (padding horizontal `4`), serta membungkus judul `Riwayat Transaksi` di `_buildHomeRoom` dengan `Expanded(..., overflow: TextOverflow.ellipsis)`.
 - **Regression Test:** `test/widget_test.dart` lulus ketat (`0` overflow errors).
+
+### `ERR-016` — Undefined `js.allowInterop` & `SwitchListTile` Material Ancestor Assertion (`T-011`)
+- **Tanggal:** 2026-12-06 | **Fase:** Fase 3 P1 (`T-011`) | **Severity:** `P2` | **Status:** `Fixed / Verified`
+- **Gejala:** (1) `flutter analyze` melaporkan `allowInterop` tidak terdefinisi pada `dart:js` di `lib/utils/web_file_helper_web.dart`; (2) `test/cloud_sync_widget_test.dart` gagal dengan assertion *"ListTile is wrapped in a DecoratedBox that has a background color"* pada `SwitchListTile.adaptive`.
+- **Root Cause Analysis:** (1) `allowInterop` berada di `dart:js_util`, sedangkan `dart:js` cukup menerima closure Dart langsung pada `js.context[...]`; (2) `SwitchListTile.adaptive` diletakkan langsung di dalam `Container` berlatar belakang warna tanpa widget `Material` perantara.
+- **Solusi Terimplementasi:** (1) Menghapus wrapper `js.allowInterop` di `lib/utils/web_file_helper_web.dart`; (2) Membungkus `SwitchListTile.adaptive` dengan `Material(type: MaterialType.transparency, ...)` di `lib/screens/cloud_sync_screen.dart`.
+- **Regression Test:** `flutter analyze --no-pub` (0 issues) dan `test/cloud_sync_widget_test.dart` (2/2 PASS).
