@@ -11,3 +11,4 @@ export 'chat_message.dart';
 export 'account.dart';
 export 'savings.dart';
 export 'recurring_rule.dart';
+export 'gamification_state.dart';

@@ -18,6 +18,7 @@ import 'models/models.dart';
 import 'screens/category_detail_screen.dart';
 import 'screens/cloud_sync_screen.dart';
 import 'screens/finpal_wrapped_screen.dart';
+import 'screens/gamification_screen.dart';
 import 'screens/hutang_piutang_screen.dart';
 import 'screens/kelola_akun_screen.dart';
 import 'screens/manajemen_kategori_screen.dart';
@@ -32,6 +33,7 @@ import 'utils/api_config.dart';
 import 'utils/finance_calculators.dart';
 import 'utils/financial_health_calculator.dart';
 import 'utils/formatters.dart';
+import 'utils/gamification_engine.dart';
 import 'utils/image_compressor.dart';
 import 'utils/recurring_scheduler.dart';
 import 'utils/split_bill_calculator.dart';
@@ -215,6 +217,9 @@ class _MainChassisState extends State<MainChassis>
 
   // Recurring & Bills State
   List<RecurringRule> _recurringRules = [];
+
+  // Gamification Retention State
+  GamificationState _gamificationState = GamificationState.empty;
 
   // Chat Sheet Updates
   VoidCallback? _chatSheetStateSetter;
@@ -456,6 +461,18 @@ class _MainChassisState extends State<MainChassis>
         } catch (_) {}
       }
 
+      final gamificationString = prefs.getString('finpal_gamification');
+      if (gamificationString != null) {
+        try {
+          final dynamic decoded = jsonDecode(gamificationString);
+          if (decoded is Map) {
+            _gamificationState = GamificationState.fromJson(
+              Map<String, dynamic>.from(decoded),
+            );
+          }
+        } catch (_) {}
+      }
+
       _autoSyncEnabled = prefs.getBool(SupabaseSyncService.autoSyncPrefsKey) ?? true;
       final lastSyncRaw = prefs.getString(SupabaseSyncService.lastSyncPrefsKey);
       if (lastSyncRaw != null && lastSyncRaw.isNotEmpty) {
@@ -464,6 +481,7 @@ class _MainChassisState extends State<MainChassis>
     });
 
     await _processDueRecurringRules(notify: true);
+    await _syncGamificationState(notify: false);
     await _initCloudSync();
   }
 
@@ -503,6 +521,7 @@ class _MainChassisState extends State<MainChassis>
       savingsGoals: goals,
       hutangPiutang: List<Map<String, dynamic>>.from(_hutangPiutangList),
       recurringRules: List<RecurringRule>.from(_recurringRules),
+      gamification: _gamificationState,
       messages: List<ChatMessage>.from(messages),
       currentSavings: currentSavings,
       dailyLimit: dailyLimit,
@@ -532,6 +551,7 @@ class _MainChassisState extends State<MainChassis>
       }
       _hutangPiutangList = List<Map<String, dynamic>>.from(snap.hutangPiutang);
       _recurringRules = List<RecurringRule>.from(snap.recurringRules);
+      _gamificationState = snap.gamification;
       if (snap.messages.isNotEmpty) {
         messages = List<ChatMessage>.from(snap.messages);
       }
@@ -562,6 +582,10 @@ class _MainChassisState extends State<MainChassis>
       'finpal_recurring_rules',
       jsonEncode(_recurringRules.map((r) => r.toJson()).toList()),
     );
+    await prefs.setString(
+      'finpal_gamification',
+      jsonEncode(_gamificationState.toJson()),
+    );
     await prefs.setString('finpal_msgs', jsonEncode(messages.map((m) => m.toJson()).toList()));
     await prefs.setDouble('finpal_current_savings', currentSavings);
     await prefs.setDouble('finpal_daily_limit', dailyLimit);
@@ -575,6 +599,7 @@ class _MainChassisState extends State<MainChassis>
     await prefs.setString('finpal_app_currency', _appCurrency);
     await prefs.setBool('finpal_theme_dark', isDark);
     await _processDueRecurringRules(notify: false);
+    await _syncGamificationState(notify: false);
   }
 
   Future<CloudSession> _ensureValidCloudSession(CloudSession session) async {
@@ -1032,6 +1057,51 @@ class _MainChassisState extends State<MainChassis>
     _scheduleCloudSync();
   }
 
+  Future<void> _saveGamificationState() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'finpal_gamification',
+      jsonEncode(_gamificationState.toJson()),
+    );
+    _scheduleCloudSync();
+  }
+
+  Future<void> _syncGamificationState({bool notify = true}) async {
+    final res = GamificationEngine.syncState(
+      state: _gamificationState,
+      transactions: transactions,
+    );
+    final eval = res.challengeEvaluation;
+    final bool stateChanged =
+        res.updatedState.longestStreakRecorded !=
+                _gamificationState.longestStreakRecorded ||
+            res.updatedState.completedChallengesCount !=
+                _gamificationState.completedChallengesCount ||
+            (eval != null && (eval.newlyCompleted || eval.newlyFailed));
+
+    if (!stateChanged) return;
+
+    if (mounted) {
+      setState(() {
+        _gamificationState = res.updatedState;
+      });
+    } else {
+      _gamificationState = res.updatedState;
+    }
+    await _saveGamificationState();
+
+    if (notify && mounted && eval != null) {
+      final isEn = _appLanguage == 'en';
+      if (eval.newlyCompleted) {
+        _triggerNotification(
+          isEn
+              ? '🏆 No-Spend Challenge completed! Amazing discipline!'
+              : '🏆 Tantangan No-Spend berhasil diselesaikan!',
+        );
+      }
+    }
+  }
+
   Future<void> _processDueRecurringRules({bool notify = true}) async {
     if (_recurringRules.isEmpty) return;
     final defaultAccId = userAccounts.isNotEmpty ? userAccounts.first.id : 'bank';
@@ -1151,6 +1221,7 @@ class _MainChassisState extends State<MainChassis>
       transactions.removeAt(idx);
     });
     _saveTransactions();
+    _syncGamificationState();
     _triggerCritiqueRefresh();
   }
 
@@ -1169,6 +1240,7 @@ class _MainChassisState extends State<MainChassis>
       }
     });
     _saveTransactions();
+    _syncGamificationState();
     _triggerCritiqueRefresh();
   }
 
@@ -1314,6 +1386,7 @@ class _MainChassisState extends State<MainChassis>
       }
     });
     _saveTransactions();
+    _syncGamificationState();
     _triggerCritiqueRefresh();
   }
 
@@ -2389,6 +2462,12 @@ class _MainChassisState extends State<MainChassis>
     final totalBalance = _getAccountBalance(_selectedAccountId);
     final metrics = _getCardMetrics(filtered);
     final upcomingBills = RecurringScheduler.getUpcomingReminders(rules: _recurringRules);
+    final streakInfo = GamificationEngine.computeStreak(
+      transactions: transactions,
+      checkInDates: _gamificationState.checkInDates,
+      longestStreakRecorded: _gamificationState.longestStreakRecorded,
+    );
+    final activeChallenge = _gamificationState.activeChallenge;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2400,6 +2479,56 @@ class _MainChassisState extends State<MainChassis>
           metrics['expense']!,
           metrics['net']!,
         ),
+        if (streakInfo.currentStreak > 0 || activeChallenge != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _showGamificationSheet(colors),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(
+                  color: colors.accent.withOpacity(isDark ? 0.14 : 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colors.accent.withOpacity(0.32)),
+                ),
+                child: Row(
+                  children: [
+                    const Text('🔥', style: TextStyle(fontSize: 15)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        activeChallenge != null &&
+                                activeChallenge.status == NoSpendChallengeStatus.active
+                            ? (isEn
+                                ? '${streakInfo.currentStreak}d Streak • ${activeChallenge.title} active'
+                                : 'Streak ${streakInfo.currentStreak} Hari • ${activeChallenge.title} aktif')
+                            : (isEn
+                                ? '${streakInfo.currentStreak}-day tracking streak! Keep it going'
+                                : 'Streak ${streakInfo.currentStreak} hari mencatat! Pertahankan'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          color: colors.text,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isEn ? 'View →' : 'Lihat →',
+                      style: GoogleFonts.outfit(
+                        color: colors.accentLight,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (upcomingBills.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
@@ -7441,6 +7570,7 @@ class _MainChassisState extends State<MainChassis>
       pendingTransactions.remove(txId);
     });
     _saveTransactions();
+    _syncGamificationState();
     _triggerCritiqueRefresh();
     _updateChatState(() {});
   }
@@ -7468,6 +7598,7 @@ class _MainChassisState extends State<MainChassis>
       _checkSpendingAndAlert(0);
     }
     _saveTransactions();
+    _syncGamificationState();
     _triggerCritiqueRefresh();
     _updateChatState(() {});
   }
@@ -8734,6 +8865,17 @@ class _MainChassisState extends State<MainChassis>
           ),
           _buildSettingsItemTile(
             colors: colors,
+            title: isEn ? 'Streak & No-Spend' : 'Streak & Tantangan Hemat',
+            subtitle: isEn
+                ? 'Keep your daily tracking streak and beat No-Spend challenges'
+                : 'Pertahankan streak harian & menangkan tantangan No-Spend',
+            icon: Icons.local_fire_department_rounded,
+            iconBgColor: const Color(0xFFFFF3E0),
+            iconColor: const Color(0xFFFB8C00),
+            onTap: () => _showGamificationSheet(colors),
+          ),
+          _buildSettingsItemTile(
+            colors: colors,
             title: isEn ? 'Attachment Gallery' : 'Galeri Lampiran',
             subtitle: isEn ? 'View and share transaction photos' : 'Lihat dan bagikan foto transaksi',
             icon: Icons.collections_rounded,
@@ -8989,6 +9131,26 @@ class _MainChassisState extends State<MainChassis>
               userAccounts = updatedAccounts;
             });
             _saveAccounts();
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showGamificationSheet(NectarTheme colors) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => GamificationScreen(
+          isDark: isDark,
+          appLanguage: _appLanguage,
+          initialState: _gamificationState,
+          transactions: transactions,
+          onStateChanged: (updatedState) {
+            setState(() {
+              _gamificationState = updatedState;
+            });
+            _saveGamificationState();
           },
         ),
       ),
@@ -10553,6 +10715,7 @@ class _MainChassisState extends State<MainChassis>
                                         _setDefaultAccounts();
                                         _hutangPiutangList.clear();
                                         _recurringRules.clear();
+                                        _gamificationState = GamificationState.empty;
                                       });
                                       await _saveTransactions();
                                       await _saveBudgets();
@@ -10560,6 +10723,7 @@ class _MainChassisState extends State<MainChassis>
                                       await _saveAccounts();
                                       await _saveHutangPiutangList();
                                       await _saveRecurringRules();
+                                      await _saveGamificationState();
                                       await _savePreference('finpal_current_savings', 0.0);
 
                                       final prefs = await SharedPreferences.getInstance();

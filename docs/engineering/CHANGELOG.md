@@ -4,7 +4,15 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P5)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P6)
+
+### Added (Fase 3 P6: Gamifikasi Retensi — Daily Streak & No-Spend Challenge)
+- Model `GamificationState` dan `NoSpendChallenge` (`lib/models/gamification_state.dart`, diekspor lewat `lib/models/models.dart`) untuk menyimpan tanggal *Zero-Spend Check-In*, rekor streak terpanjang, jumlah tantangan selesai, dan konfigurasi tantangan aktif.
+- Mesin gamifikasi deterministik `GamificationEngine` (`lib/utils/gamification_engine.dart`) menghitung streak harian lintas hari (aktif hari ini vs terancam putus hari ini vs reset), mengevaluasi **No-Spend Challenge** dengan pengecualian kategori esensial (`Transport`/`Health`), check-in hari tanpa jajan, dan transisi status *completed*/*failed* anti-dobel.
+- Integrasi `gamification` ke `VaultSnapshot` dan `VaultMergeEngine` (`lib/utils/vault_snapshot.dart`) untuk union tanggal check-in dan `max` rekor streak/tantangan pada Guest ↔ Cloud Sync & `.json` backup/restore.
+- Layar baru `GamificationScreen` (`lib/screens/gamification_screen.dart`) berisi kartu Streak 7 hari, tombol **Check-In Hari Tanpa Jajan**, starter tantangan **1 / 3 / 7 Hari No-Spend**, progres per hari (`H1..Hn`), reset tantangan, dan 5 lencana pencapaian (*First Step*, *3-Day Spark*, *7-Day Habit*, *30-Day Legend*, *No-Spend Champ*).
+- Integrasi ke `lib/main.dart` (sinkronisasi streak/tantangan otomatis saat catat/edit/hapus transaksi maupun konfirmasi AI, kartu ringkas streak di **Beranda**, menu **Streak & Tantangan Hemat** di **Settings → Fitur Tambahan**, dan pembersihan saat Reset Data).
+- Test suite baru: `test/gamification_test.dart` (6 unit + widget test untuk streak lintas hari, zero-spend check-in, challenge completion/failure/exemptions, VaultSnapshot merge, & mobile `375x812`).
 
 ### Added (Fase 3 P5: Financial Health Score 0–100 & Monthly FinPal Wrapped)
 - Kalkulator skor & ringkasan bulanan `FinancialHealthCalculator` (`lib/utils/financial_health_calculator.dart`) menghitung **Financial Health Score (0–100)** berbasis 4 pilar (*Rasio Tabungan 35 poin*, *Disiplin Anggaran 25 poin*, *Keamanan Hutang 20 poin*, *Konsistensi & Cadangan 20 poin*) lengkap dengan proteksi *empty-user guard* (0 transaksi = `Grade -` / *Belum Ada Data*, nol `NaN`/division-by-zero) dan generator persona **Monthly FinPal Wrapped**.

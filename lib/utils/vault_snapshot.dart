@@ -24,6 +24,7 @@ class VaultSnapshot {
   final List<SavingsGoal> savingsGoals;
   final List<Map<String, dynamic>> hutangPiutang;
   final List<RecurringRule> recurringRules;
+  final GamificationState gamification;
   final List<ChatMessage> messages;
   final double currentSavings;
   final double dailyLimit;
@@ -48,6 +49,7 @@ class VaultSnapshot {
     this.savingsGoals = const [],
     this.hutangPiutang = const [],
     this.recurringRules = const [],
+    this.gamification = GamificationState.empty,
     this.messages = const [],
     this.currentSavings = 0.0,
     this.dailyLimit = 0.0,
@@ -67,7 +69,8 @@ class VaultSnapshot {
       budgets.isNotEmpty ||
       savingsGoals.isNotEmpty ||
       hutangPiutang.isNotEmpty ||
-      recurringRules.isNotEmpty;
+      recurringRules.isNotEmpty ||
+      gamification.hasData;
 
   Map<String, dynamic> toJson({bool sanitizeReceipts = true}) {
     final txMaps = sanitizeReceipts
@@ -85,6 +88,7 @@ class VaultSnapshot {
       'savingsGoals': savingsGoals.map((g) => g.toJson()).toList(),
       'hutangPiutang': hutangPiutang,
       'recurringRules': recurringRules.map((r) => r.toJson()).toList(),
+      'gamification': gamification.toJson(),
       'messages': messages.map((m) => m.toJson()).toList(),
       'currentSavings': currentSavings,
       'dailyLimit': dailyLimit,
@@ -155,6 +159,12 @@ class VaultSnapshot {
             .toList()
         : <RecurringRule>[];
 
+    final GamificationState gamification = (map['gamification'] is Map)
+        ? GamificationState.fromJson(
+            Map<String, dynamic>.from(map['gamification'] as Map),
+          )
+        : GamificationState.empty;
+
     final msgs = (map['messages'] is List)
         ? (map['messages'] as List)
             .whereType<Map>()
@@ -174,6 +184,7 @@ class VaultSnapshot {
       savingsGoals: goals,
       hutangPiutang: _readMapList(map['hutangPiutang']),
       recurringRules: recurring,
+      gamification: gamification,
       messages: msgs,
       currentSavings: _readDouble(map['currentSavings']),
       dailyLimit: _readDouble(map['dailyLimit']),
@@ -223,6 +234,7 @@ class VaultSnapshot {
       'savingsGoals',
       'hutangPiutang',
       'recurringRules',
+      'gamification',
       'userCategories',
     ];
     final hasKnownSection = recognizedKeys.any(map.containsKey);
@@ -368,6 +380,26 @@ class VaultMergeEngine {
       msgMap[m.id] = m;
     }
 
+    // 8. Gamification: union check-in dates, max streak/completed counts
+    final Set<String> mergedCheckIns = {
+      ...remote.gamification.checkInDates,
+      ...local.gamification.checkInDates,
+    };
+    final sortedCheckIns = mergedCheckIns.toList()..sort();
+    final mergedGamification = GamificationState(
+      checkInDates: sortedCheckIns,
+      activeChallenge:
+          local.gamification.activeChallenge ?? remote.gamification.activeChallenge,
+      completedChallengesCount: math.max(
+        local.gamification.completedChallengesCount,
+        remote.gamification.completedChallengesCount,
+      ),
+      longestStreakRecorded: math.max(
+        local.gamification.longestStreakRecorded,
+        remote.gamification.longestStreakRecorded,
+      ),
+    );
+
     double pickScalar(double a, double b) => a > 0 ? a : b;
 
     return VaultSnapshot(
@@ -381,6 +413,7 @@ class VaultMergeEngine {
       savingsGoals: goalMap.values.toList(),
       hutangPiutang: hpMap.values.toList(),
       recurringRules: recMap.values.toList(),
+      gamification: mergedGamification,
       messages: msgMap.values.toList(),
       currentSavings: math.max(local.currentSavings, remote.currentSavings),
       dailyLimit: pickScalar(local.dailyLimit, remote.dailyLimit),
