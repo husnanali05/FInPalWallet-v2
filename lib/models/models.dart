@@ -10,3 +10,4 @@ export 'transaction.dart';
 export 'chat_message.dart';
 export 'account.dart';
 export 'savings.dart';
+export 'recurring_rule.dart';

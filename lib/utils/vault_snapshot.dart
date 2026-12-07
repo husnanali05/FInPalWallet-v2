@@ -23,6 +23,7 @@ class VaultSnapshot {
   final List<Map<String, dynamic>> userCategories;
   final List<SavingsGoal> savingsGoals;
   final List<Map<String, dynamic>> hutangPiutang;
+  final List<RecurringRule> recurringRules;
   final List<ChatMessage> messages;
   final double currentSavings;
   final double dailyLimit;
@@ -46,6 +47,7 @@ class VaultSnapshot {
     this.userCategories = const [],
     this.savingsGoals = const [],
     this.hutangPiutang = const [],
+    this.recurringRules = const [],
     this.messages = const [],
     this.currentSavings = 0.0,
     this.dailyLimit = 0.0,
@@ -64,7 +66,8 @@ class VaultSnapshot {
       transactions.isNotEmpty ||
       budgets.isNotEmpty ||
       savingsGoals.isNotEmpty ||
-      hutangPiutang.isNotEmpty;
+      hutangPiutang.isNotEmpty ||
+      recurringRules.isNotEmpty;
 
   Map<String, dynamic> toJson({bool sanitizeReceipts = true}) {
     final txMaps = sanitizeReceipts
@@ -81,6 +84,7 @@ class VaultSnapshot {
       'userCategories': userCategories,
       'savingsGoals': savingsGoals.map((g) => g.toJson()).toList(),
       'hutangPiutang': hutangPiutang,
+      'recurringRules': recurringRules.map((r) => r.toJson()).toList(),
       'messages': messages.map((m) => m.toJson()).toList(),
       'currentSavings': currentSavings,
       'dailyLimit': dailyLimit,
@@ -144,6 +148,13 @@ class VaultSnapshot {
             .toList()
         : <SavingsGoal>[];
 
+    final recurring = (map['recurringRules'] is List)
+        ? (map['recurringRules'] as List)
+            .whereType<Map>()
+            .map((e) => RecurringRule.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : <RecurringRule>[];
+
     final msgs = (map['messages'] is List)
         ? (map['messages'] as List)
             .whereType<Map>()
@@ -162,6 +173,7 @@ class VaultSnapshot {
       userCategories: _readMapList(map['userCategories']),
       savingsGoals: goals,
       hutangPiutang: _readMapList(map['hutangPiutang']),
+      recurringRules: recurring,
       messages: msgs,
       currentSavings: _readDouble(map['currentSavings']),
       dailyLimit: _readDouble(map['dailyLimit']),
@@ -210,6 +222,7 @@ class VaultSnapshot {
       'userAccounts',
       'savingsGoals',
       'hutangPiutang',
+      'recurringRules',
       'userCategories',
     ];
     final hasKnownSection = recognizedKeys.any(map.containsKey);
@@ -322,6 +335,19 @@ class VaultMergeEngine {
       if (id.isNotEmpty) hpMap[id] = Map<String, dynamic>.from(item);
     }
 
+    // 5b. Recurring Rules: dedup by id, keeping further-along nextDueDate (local wins ties)
+    final Map<String, RecurringRule> recMap = {};
+    for (final r in remote.recurringRules) {
+      if (r.id.isNotEmpty) recMap[r.id] = r;
+    }
+    for (final r in local.recurringRules) {
+      if (r.id.isEmpty) continue;
+      final existing = recMap[r.id];
+      if (existing == null || r.nextDueDate.compareTo(existing.nextDueDate) >= 0) {
+        recMap[r.id] = r;
+      }
+    }
+
     // 6. User Categories: dedup by normalized key
     final Map<String, Map<String, dynamic>> catMap = {};
     for (final c in remote.userCategories) {
@@ -354,6 +380,7 @@ class VaultMergeEngine {
       userCategories: catMap.values.toList(),
       savingsGoals: goalMap.values.toList(),
       hutangPiutang: hpMap.values.toList(),
+      recurringRules: recMap.values.toList(),
       messages: msgMap.values.toList(),
       currentSavings: math.max(local.currentSavings, remote.currentSavings),
       dailyLimit: pickScalar(local.dailyLimit, remote.dailyLimit),

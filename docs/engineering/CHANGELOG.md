@@ -4,7 +4,15 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P3)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P4)
+
+### Added (Fase 3 P4: Transaksi Berulang & Pengingat Tagihan)
+- Model `RecurringRule` (`lib/models/recurring_rule.dart`, diekspor lewat `lib/models/models.dart`) mendukung jadwal harian, mingguan, bulanan, dan tahunan dengan `anchorDay` (`1..31`) agar tanggal 29/30/31 tidak bergeser permanen setelah Februari atau bulan 30 hari.
+- Mesin penjadwal & pengingat deterministik `RecurringScheduler` (`lib/utils/recurring_scheduler.dart`) dengan generator ID transaksi deterministik (`tx-rec-<ruleId>-<dueDate>`), anti-duplikasi eksekusi saat startup/sync berulang, catch-up siklus terlewat, pencatatan 1-tap `payOrRecordNow`, pengingat jatuh tempo/terlambat (`H-X` / overdue), serta estimasi pengeluaran bulanan.
+- Integrasi penuh `recurringRules` pada `VaultSnapshot` dan `VaultMergeEngine` (`lib/utils/vault_snapshot.dart`) agar jadwal termaju (`nextDueDate` lebih jauh) tetap menang saat merge Guest ↔ Cloud Sync atau `.json` backup/restore.
+- Layar baru `RecurringBillsScreen` (`lib/screens/recurring_bills_screen.dart`) dengan ringkasan estimasi bulanan & tagihan jatuh tempo, preset 1-tap (Kos, WiFi, Gaji), dialog jadwal dengan `date picker`, mode *Auto-Catat* atau *Pengingat Saja*, tombol **Bayar / Catat**, serta jeda/edit/hapus aturan.
+- Integrasi otomatis ke `lib/main.dart` (proses jatuh tempo otomatis saat buka app & setelah restore/cloud sync, banner pengingat tagihan di **Beranda**, menu **Transaksi Berulang & Tagihan** di **Settings**, dan pembersihan saat Reset Data).
+- Test suite baru: `test/recurring_bills_test.dart` (9 unit + widget test mencakup edge-case tanggal 29–31, tahun kabisat, anti-duplikasi, merge cloud, dan alur widget mobile `375x812`).
 
 ### Added (Fase 3 P3: Split Bill Nongkrong & Pelunasan ke Wallet)
 - Kalkulator **Split Bill Nongkrong** (`lib/utils/split_bill_calculator.dart`, `lib/screens/split_bill_screen.dart`) mendukung mode **Bagi Rata** maupun **Per Item**, diskon (`Rp`/`%`), service charge (`%`), pajak/PB1 (`%`), pembulatan *Hamilton Largest Remainder* bebas selisih terhadap grand total, opsi pembayar (Kamu / teman), salin rincian ke clipboard, dan integrasi otomatis ke daftar **Hutang/Piutang** serta pencatatan pengeluaran **Wallet** (*Talangi Semua*, *Porsi Saya Saja*, atau *Hanya Piutang*).

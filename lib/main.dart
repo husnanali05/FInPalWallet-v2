@@ -20,6 +20,7 @@ import 'screens/cloud_sync_screen.dart';
 import 'screens/hutang_piutang_screen.dart';
 import 'screens/kelola_akun_screen.dart';
 import 'screens/manajemen_kategori_screen.dart';
+import 'screens/recurring_bills_screen.dart';
 import 'screens/split_bill_screen.dart';
 import 'screens/tambah_transaksi_screen.dart';
 import 'screens/target_tabungan_screen.dart';
@@ -30,6 +31,7 @@ import 'utils/api_config.dart';
 import 'utils/finance_calculators.dart';
 import 'utils/formatters.dart';
 import 'utils/image_compressor.dart';
+import 'utils/recurring_scheduler.dart';
 import 'utils/split_bill_calculator.dart';
 import 'utils/storage_guard.dart';
 import 'utils/theme.dart';
@@ -208,6 +210,9 @@ class _MainChassisState extends State<MainChassis>
 
   // Hutang Piutang State (empty by default for fresh users)
   List<Map<String, dynamic>> _hutangPiutangList = [];
+
+  // Recurring & Bills State
+  List<RecurringRule> _recurringRules = [];
 
   // Chat Sheet Updates
   VoidCallback? _chatSheetStateSetter;
@@ -438,6 +443,17 @@ class _MainChassisState extends State<MainChassis>
         } catch (_) {}
       }
 
+      final recurringString = prefs.getString('finpal_recurring_rules');
+      if (recurringString != null) {
+        try {
+          final List<dynamic> decoded = jsonDecode(recurringString);
+          _recurringRules = decoded
+              .whereType<Map>()
+              .map((e) => RecurringRule.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        } catch (_) {}
+      }
+
       _autoSyncEnabled = prefs.getBool(SupabaseSyncService.autoSyncPrefsKey) ?? true;
       final lastSyncRaw = prefs.getString(SupabaseSyncService.lastSyncPrefsKey);
       if (lastSyncRaw != null && lastSyncRaw.isNotEmpty) {
@@ -445,6 +461,7 @@ class _MainChassisState extends State<MainChassis>
       }
     });
 
+    await _processDueRecurringRules(notify: true);
     await _initCloudSync();
   }
 
@@ -483,6 +500,7 @@ class _MainChassisState extends State<MainChassis>
       userCategories: List<Map<String, dynamic>>.from(_userCategories),
       savingsGoals: goals,
       hutangPiutang: List<Map<String, dynamic>>.from(_hutangPiutangList),
+      recurringRules: List<RecurringRule>.from(_recurringRules),
       messages: List<ChatMessage>.from(messages),
       currentSavings: currentSavings,
       dailyLimit: dailyLimit,
@@ -511,6 +529,7 @@ class _MainChassisState extends State<MainChassis>
         globalUserCategories = _userCategories;
       }
       _hutangPiutangList = List<Map<String, dynamic>>.from(snap.hutangPiutang);
+      _recurringRules = List<RecurringRule>.from(snap.recurringRules);
       if (snap.messages.isNotEmpty) {
         messages = List<ChatMessage>.from(snap.messages);
       }
@@ -537,6 +556,10 @@ class _MainChassisState extends State<MainChassis>
     await prefs.setString('finpal_user_categories', jsonEncode(_userCategories));
     await prefs.setString('finpal_savings_goals', jsonEncode(snap.savingsGoals.map((g) => g.toJson()).toList()));
     await prefs.setString('finpal_hutang_piutang', jsonEncode(_hutangPiutangList));
+    await prefs.setString(
+      'finpal_recurring_rules',
+      jsonEncode(_recurringRules.map((r) => r.toJson()).toList()),
+    );
     await prefs.setString('finpal_msgs', jsonEncode(messages.map((m) => m.toJson()).toList()));
     await prefs.setDouble('finpal_current_savings', currentSavings);
     await prefs.setDouble('finpal_daily_limit', dailyLimit);
@@ -549,6 +572,7 @@ class _MainChassisState extends State<MainChassis>
     await prefs.setString('finpal_app_language', _appLanguage);
     await prefs.setString('finpal_app_currency', _appCurrency);
     await prefs.setBool('finpal_theme_dark', isDark);
+    await _processDueRecurringRules(notify: false);
   }
 
   Future<CloudSession> _ensureValidCloudSession(CloudSession session) async {
@@ -995,6 +1019,67 @@ class _MainChassisState extends State<MainChassis>
     await prefs.setString('finpal_user_accounts',
         jsonEncode(userAccounts.map((a) => a.toJson()).toList()));
     _scheduleCloudSync();
+  }
+
+  Future<void> _saveRecurringRules() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'finpal_recurring_rules',
+      jsonEncode(_recurringRules.map((r) => r.toJson()).toList()),
+    );
+    _scheduleCloudSync();
+  }
+
+  Future<void> _processDueRecurringRules({bool notify = true}) async {
+    if (_recurringRules.isEmpty) return;
+    final defaultAccId = userAccounts.isNotEmpty ? userAccounts.first.id : 'bank';
+    final runResult = RecurringScheduler.processDueRules(
+      rules: _recurringRules,
+      existingTransactions: transactions,
+      defaultAccountId: defaultAccId,
+      appLanguage: _appLanguage,
+    );
+
+    final bool rulesChanged = runResult.generatedTransactions.isNotEmpty ||
+        runResult.updatedRules.length != _recurringRules.length ||
+        List.generate(
+          runResult.updatedRules.length,
+          (i) =>
+              runResult.updatedRules[i].nextDueDate !=
+              _recurringRules[i].nextDueDate,
+        ).any((changed) => changed);
+
+    if (!rulesChanged && runResult.generatedTransactions.isEmpty) return;
+
+    if (mounted) {
+      setState(() {
+        _recurringRules = runResult.updatedRules;
+        for (final tx in runResult.generatedTransactions.reversed) {
+          if (!transactions.any((existing) => existing.id == tx.id)) {
+            transactions.insert(0, tx);
+            if (SavingsSyncCalculator.contributesToSavings(tx)) {
+              currentSavings = SavingsSyncCalculator.onAdd(currentSavings, tx);
+            }
+          }
+        }
+      });
+    }
+
+    await _saveRecurringRules();
+    if (runResult.generatedTransactions.isNotEmpty) {
+      await _saveTransactions();
+      await _savePreference('finpal_current_savings', currentSavings);
+      _triggerCritiqueRefresh();
+      if (notify && mounted) {
+        final count = runResult.generatedTransactions.length;
+        final isEn = _appLanguage == 'en';
+        _triggerNotification(
+          isEn
+              ? '$count recurring transaction${count == 1 ? '' : 's'} recorded automatically!'
+              : '$count transaksi berulang dicatat otomatis!',
+        );
+      }
+    }
   }
 
   // ==========================================
@@ -2301,6 +2386,7 @@ class _MainChassisState extends State<MainChassis>
     final filtered = _getFilteredTransactions();
     final totalBalance = _getAccountBalance(_selectedAccountId);
     final metrics = _getCardMetrics(filtered);
+    final upcomingBills = RecurringScheduler.getUpcomingReminders(rules: _recurringRules);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2312,6 +2398,51 @@ class _MainChassisState extends State<MainChassis>
           metrics['expense']!,
           metrics['net']!,
         ),
+        if (upcomingBills.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _showRecurringBillsSheet(colors),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: colors.amber.withOpacity(isDark ? 0.14 : 0.1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colors.amber.withOpacity(0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.notifications_active_rounded, color: colors.amber, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isEn
+                            ? '${upcomingBills.length} upcoming/overdue bill${upcomingBills.length == 1 ? '' : 's'} (${upcomingBills.first.rule.title})'
+                            : '${upcomingBills.length} tagihan segera/jatuh tempo (${upcomingBills.first.rule.title})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          color: colors.text,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isEn ? 'Manage →' : 'Kelola →',
+                      style: GoogleFonts.outfit(
+                        color: colors.amber,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
           child: Row(
@@ -8547,6 +8678,17 @@ class _MainChassisState extends State<MainChassis>
           ),
           _buildSettingsItemTile(
             colors: colors,
+            title: isEn ? 'Recurring & Bills' : 'Transaksi Berulang & Tagihan',
+            subtitle: isEn
+                ? 'Auto-schedule monthly bills, rent, salary & due reminders'
+                : 'Jadwal tagihan rutin, gaji, kos & pengingat jatuh tempo',
+            icon: Icons.event_repeat_rounded,
+            iconBgColor: const Color(0xFFEDE7F6),
+            iconColor: const Color(0xFF5E35B1),
+            onTap: () => _showRecurringBillsSheet(colors),
+          ),
+          _buildSettingsItemTile(
+            colors: colors,
             title: isEn ? 'Attachment Gallery' : 'Galeri Lampiran',
             subtitle: isEn ? 'View and share transaction photos' : 'Lihat dan bagikan foto transaksi',
             icon: Icons.collections_rounded,
@@ -8803,6 +8945,30 @@ class _MainChassisState extends State<MainChassis>
             });
             _saveAccounts();
           },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showRecurringBillsSheet(NectarTheme colors) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => RecurringBillsScreen(
+          isDark: isDark,
+          appLanguage: _appLanguage,
+          initialRules: _recurringRules,
+          userAccounts: userAccounts,
+          userCategories: _userCategories,
+          existingTransactions: transactions,
+          getAccountBalance: _getAccountBalance,
+          onRulesChanged: (updatedRules) {
+            setState(() {
+              _recurringRules = updatedRules;
+            });
+            _saveRecurringRules();
+          },
+          onRecordTransaction: _applyManualTransaction,
         ),
       ),
     );
@@ -10320,12 +10486,14 @@ class _MainChassisState extends State<MainChassis>
                                         _setDefaultCategories();
                                         _setDefaultAccounts();
                                         _hutangPiutangList.clear();
+                                        _recurringRules.clear();
                                       });
                                       await _saveTransactions();
                                       await _saveBudgets();
                                       await _saveCategories();
                                       await _saveAccounts();
                                       await _saveHutangPiutangList();
+                                      await _saveRecurringRules();
                                       await _savePreference('finpal_current_savings', 0.0);
 
                                       final prefs = await SharedPreferences.getInstance();

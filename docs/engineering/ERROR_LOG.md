@@ -148,3 +148,10 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 - **Root Cause Analysis:** (1) `allowInterop` berada di `dart:js_util`, sedangkan `dart:js` cukup menerima closure Dart langsung pada `js.context[...]`; (2) `SwitchListTile.adaptive` diletakkan langsung di dalam `Container` berlatar belakang warna tanpa widget `Material` perantara.
 - **Solusi Terimplementasi:** (1) Menghapus wrapper `js.allowInterop` di `lib/utils/web_file_helper_web.dart`; (2) Membungkus `SwitchListTile.adaptive` dengan `Material(type: MaterialType.transparency, ...)` di `lib/screens/cloud_sync_screen.dart`.
 - **Regression Test:** `flutter analyze --no-pub` (0 issues) dan `test/cloud_sync_widget_test.dart` (2/2 PASS).
+
+### `ERR-017` — `DropdownButtonFormField` 4px Overflow & Premature `TextEditingController.dispose()` di Dialog (`T-014`)
+- **Tanggal:** 2026-12-07 | **Fase:** Fase 3 P4 (`T-014`) | **Severity:** `P2` | **Status:** `Fixed / Verified`
+- **Gejala:** Pada widget test `RecurringBillsScreen` viewport sempit (`375x812`): (1) `DropdownButtonFormField<String>` mengalami *RenderFlex overflowed by 4.0 pixels on the right*; (2) Setelah `Navigator.pop(ctx)` pada simpan dialog, muncul assertion *"A TextEditingController was used after being disposed"*.
+- **Root Cause Analysis:** (1) `DropdownButtonFormField` default tidak mengaktifkan `isExpanded: true`, sehingga item dropdown tanpa `ellipsis` melebar melampaui lebar dialog 375px; (2) Pemanggilan `.dispose()` tepat setelah `await showDialog(...)` berjalan sebelum animasi keluar route dialog selesai membongkar tree `TextField`.
+- **Solusi Terimplementasi:** Menambahkan `isExpanded: true`, `Text(..., overflow: TextOverflow.ellipsis)`, dan `insetPadding` proporsional di `lib/screens/recurring_bills_screen.dart`, serta membungkus isi dialog dengan `_DialogLifecycleHost` agar controller hanya di-dispose di `State.dispose()` setelah route benar-benar tertutup.
+- **Regression Test:** `test/recurring_bills_test.dart` & seluruh `flutter test --no-pub` (`50/50 PASS`, 0 overflow & 0 disposal exception).
