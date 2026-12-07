@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/account.dart';
+import '../models/transaction.dart';
+import '../utils/amount_parser.dart';
+import '../utils/debt_settlement_engine.dart';
 import '../utils/formatters.dart';
+import '../utils/split_bill_calculator.dart';
 import '../utils/theme.dart';
+import 'split_bill_screen.dart';
 // =====================================================================
 // HUTANG PIUTANG SCREEN
 // =====================================================================
@@ -11,6 +17,10 @@ class HutangPiutangScreen extends StatefulWidget {
   final String appLanguage;
   final List<Map<String, dynamic>> initialList;
   final Function(List<Map<String, dynamic>>) onListChanged;
+  final List<FinAccount> userAccounts;
+  final double Function(String accountId)? getAccountBalance;
+  final void Function(Transaction tx)? onRecordTransaction;
+  final void Function(String txId)? onDeleteTransaction;
 
   const HutangPiutangScreen({
     super.key,
@@ -18,6 +28,10 @@ class HutangPiutangScreen extends StatefulWidget {
     required this.appLanguage,
     required this.initialList,
     required this.onListChanged,
+    this.userAccounts = const [],
+    this.getAccountBalance,
+    this.onRecordTransaction,
+    this.onDeleteTransaction,
   });
 
   @override
@@ -33,7 +47,9 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
   @override
   void initState() {
     super.initState();
-    _list = List.from(widget.initialList);
+    _list = widget.initialList
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
     _searchCtrl.addListener(() {
       setState(() { _searchQuery = _searchCtrl.text.trim(); });
     });
@@ -193,8 +209,11 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
                   ),
                   onPressed: () {
                     final name = nameCtrl.text.trim();
-                    final amt = double.tryParse(amountCtrl.text.trim());
-                    if (name.isEmpty || amt == null || amt <= 0) {
+                    final parsed = parseRupiahAmount(amountCtrl.text.trim());
+                    final amt = parsed > 0
+                        ? parsed
+                        : (double.tryParse(amountCtrl.text.trim()) ?? 0.0);
+                    if (name.isEmpty || amt <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(widget.appLanguage == 'en' ? 'Please fill all fields correctly' : 'Harap isi semua kolom dengan benar')),
                       );
@@ -232,11 +251,319 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
     );
   }
 
-  void _markLunas(Map<String, dynamic> item) {
+  Future<void> _openSplitBillScreen() async {
+    final payload = await Navigator.push<SplitBillSavePayload>(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => SplitBillScreen(
+          isDark: widget.isDark,
+          appLanguage: widget.appLanguage,
+          userAccounts: widget.userAccounts,
+          getAccountBalance: widget.getAccountBalance,
+        ),
+      ),
+    );
+    if (payload == null) return;
+
     setState(() {
-      item['lunas'] = !(item['lunas'] as bool? ?? false);
+      _list.insertAll(0, payload.debtEntries);
     });
     widget.onListChanged(_list);
+    if (payload.walletTransaction != null) {
+      widget.onRecordTransaction?.call(payload.walletTransaction!);
+    }
+
+    if (!mounted) return;
+    final colors = NectarTheme(widget.isDark);
+    final isEn = widget.appLanguage == 'en';
+    final count = payload.debtEntries.length;
+    final walletNote = payload.walletTransaction != null
+        ? (isEn ? ' + Wallet updated' : ' + Wallet tercatat')
+        : '';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isEn
+              ? 'Split bill saved ($count entry)$walletNote'
+              : 'Split bill tersimpan ($count catatan)$walletNote',
+        ),
+        backgroundColor: colors.green,
+      ),
+    );
+  }
+
+  Future<void> _showSettleDialog(Map<String, dynamic> item) async {
+    final isLunas = item['lunas'] as bool? ?? false;
+    if (isLunas) {
+      _unmarkLunas(item);
+      return;
+    }
+
+    final colors = NectarTheme(widget.isDark);
+    final isEn = widget.appLanguage == 'en';
+    final isPiutang = item['type'] == 'piutang';
+    final amount = (item['amount'] as num?)?.toDouble() ?? 0.0;
+    final friend = (item['friend'] as String? ?? '').trim();
+
+    bool syncToWallet = widget.userAccounts.isNotEmpty;
+    String? selectedAccountId =
+        widget.userAccounts.isNotEmpty ? widget.userAccounts.first.id : null;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: colors.card,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                isEn ? 'Settle to Wallet' : 'Tandai Lunas ke Wallet',
+                style: GoogleFonts.outfit(
+                  color: colors.text,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: (isPiutang ? colors.green : colors.red).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: (isPiutang ? colors.green : colors.red).withOpacity(0.35),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            friend,
+                            style: GoogleFonts.outfit(
+                              color: colors.text,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            formatFullRupiah(amount),
+                            style: GoogleFonts.outfit(
+                              color: isPiutang ? colors.green : colors.red,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isPiutang
+                                ? (isEn
+                                    ? 'Adds money (+) into your selected Wallet.'
+                                    : 'Uang masuk (+) ke akun Wallet yang dipilih.')
+                                : (isEn
+                                    ? 'Deducts money (-) from your selected Wallet.'
+                                    : 'Uang keluar (-) dari akun Wallet yang dipilih.'),
+                            style: GoogleFonts.outfit(color: colors.textSub, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isEn ? 'Sync with Wallet balance' : 'Catat ke saldo Wallet',
+                            style: GoogleFonts.outfit(
+                              color: colors.text,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: syncToWallet,
+                          activeColor: colors.accent,
+                          onChanged: widget.userAccounts.isEmpty
+                              ? null
+                              : (val) => setDialogState(() => syncToWallet = val),
+                        ),
+                      ],
+                    ),
+                    if (syncToWallet && widget.userAccounts.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        isEn ? 'Select Wallet Account' : 'Pilih Akun Wallet',
+                        style: GoogleFonts.outfit(color: colors.textSub, fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      ...widget.userAccounts.map((acc) {
+                        final bal = widget.getAccountBalance?.call(acc.id) ?? acc.balance;
+                        final selected = selectedAccountId == acc.id;
+                        return GestureDetector(
+                          onTap: () => setDialogState(() => selectedAccountId = acc.id),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: selected ? colors.accent.withOpacity(0.14) : colors.bg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected ? colors.accent : colors.border,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                buildAccountIcon(acc, accentColor: colors.accent, size: 18),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        acc.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.outfit(
+                                          color: colors.text,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        formatFullRupiah(bal),
+                                        style: GoogleFonts.outfit(
+                                          color: colors.textSub,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  selected
+                                      ? Icons.radio_button_checked_rounded
+                                      : Icons.radio_button_off_rounded,
+                                  color: selected ? colors.accent : colors.textMuted,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(
+                    isEn ? 'Cancel' : 'Batal',
+                    style: GoogleFonts.outfit(color: colors.textMuted),
+                  ),
+                ),
+                ElevatedButton(
+                  key: const ValueKey('confirm_settle_wallet_btn'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isPiutang ? colors.green : colors.accent,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    elevation: 0,
+                  ),
+                  onPressed: () {
+                    FinAccount? selectedAcc;
+                    if (syncToWallet && selectedAccountId != null) {
+                      for (final acc in widget.userAccounts) {
+                        if (acc.id == selectedAccountId) {
+                          selectedAcc = acc;
+                          break;
+                        }
+                      }
+                    }
+
+                    final result = DebtSettlementEngine.settle(
+                      item: item,
+                      syncToWallet: syncToWallet,
+                      accountId: selectedAcc?.id,
+                      accountName: selectedAcc?.name,
+                      appLanguage: widget.appLanguage,
+                    );
+
+                    if (result.changed) {
+                      setState(() {
+                        final idx = _list.indexWhere((e) => e['id'] == item['id']);
+                        if (idx != -1) {
+                          _list[idx] = result.updatedItem;
+                        }
+                      });
+                      widget.onListChanged(_list);
+                      if (result.transaction != null) {
+                        widget.onRecordTransaction?.call(result.transaction!);
+                      }
+                    }
+
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          result.transaction != null
+                              ? (isEn
+                                  ? 'Marked settled & synced to ${selectedAcc?.name ?? 'Wallet'}!'
+                                  : 'Ditandai lunas & saldo ${selectedAcc?.name ?? 'Wallet'} diperbarui!')
+                              : (isEn ? 'Marked as settled.' : 'Ditandai lunas.'),
+                        ),
+                        backgroundColor: colors.green,
+                      ),
+                    );
+                  },
+                  child: Text(
+                    isEn ? 'Confirm Settled' : 'Konfirmasi Lunas',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _unmarkLunas(Map<String, dynamic> item) {
+    final result = DebtSettlementEngine.unsettle(item: item);
+    if (!result.changed) return;
+
+    setState(() {
+      final idx = _list.indexWhere((e) => e['id'] == item['id']);
+      if (idx != -1) {
+        _list[idx] = result.updatedItem;
+      }
+    });
+    widget.onListChanged(_list);
+    if (result.removedTxId != null) {
+      widget.onDeleteTransaction?.call(result.removedTxId!);
+    }
+
+    final isEn = widget.appLanguage == 'en';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.removedTxId != null
+              ? (isEn
+                  ? 'Marked unpaid & Wallet settlement transaction reversed.'
+                  : 'Status batal lunas & transaksi Wallet dikembalikan.')
+              : (isEn ? 'Marked as unpaid.' : 'Status dikembalikan ke belum lunas.'),
+        ),
+      ),
+    );
   }
 
   void _deleteItem(Map<String, dynamic> item) {
@@ -277,9 +604,30 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
                   onPressed: () => Navigator.pop(context),
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  widget.appLanguage == 'en' ? 'Debt & Receivable' : 'Hutang Piutang',
-                  style: GoogleFonts.outfit(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                Expanded(
+                  child: Text(
+                    widget.appLanguage == 'en' ? 'Debt & Receivable' : 'Hutang Piutang',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('open_split_bill_btn'),
+                  onPressed: _openSplitBillScreen,
+                  icon: const Icon(Icons.receipt_long_rounded, color: Colors.white, size: 16),
+                  label: Text(
+                    'Split Bill',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    backgroundColor: Colors.white.withOpacity(0.16),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
                 ),
               ],
             ),
@@ -410,6 +758,23 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
                           widget.appLanguage == 'en' ? 'No records found' : 'Tidak ada catatan',
                           style: GoogleFonts.outfit(color: colors.textMuted, fontSize: 14),
                         ),
+                        const SizedBox(height: 14),
+                        OutlinedButton.icon(
+                          onPressed: _openSplitBillScreen,
+                          icon: Icon(Icons.receipt_long_rounded, size: 16, color: colors.accent),
+                          label: Text(
+                            widget.appLanguage == 'en' ? 'Create Split Bill' : 'Buat Split Bill Nongkrong',
+                            style: GoogleFonts.outfit(
+                              color: colors.accent,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: colors.accent.withOpacity(0.5)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
                       ],
                     ),
                   )
@@ -472,6 +837,7 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
     final isPiutang = item['type'] == 'piutang';
     final isLunas = item['lunas'] as bool? ?? false;
     final accentColor = isPiutang ? colors.green : colors.red;
+    final settlementWalletName = item['settlementAccountName'] as String?;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -506,7 +872,10 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       item['friend'] as String? ?? '',
@@ -517,7 +886,6 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
                         decoration: isLunas ? TextDecoration.lineThrough : null,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
@@ -526,7 +894,9 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
                       ),
                       child: Text(
                         isLunas
-                            ? (widget.appLanguage == 'en' ? 'Settled' : 'Lunas')
+                            ? (settlementWalletName != null && settlementWalletName.isNotEmpty
+                                ? '✓ ${widget.appLanguage == 'en' ? 'Settled' : 'Lunas'} • $settlementWalletName'
+                                : (widget.appLanguage == 'en' ? 'Settled' : 'Lunas'))
                             : (isPiutang
                                 ? (widget.appLanguage == 'en' ? 'Receivable' : 'Piutang')
                                 : (widget.appLanguage == 'en' ? 'Debt' : 'Hutang')),
@@ -548,15 +918,41 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
-                const SizedBox(height: 2),
-                Text(
-                  formatFullRupiah((item['amount'] as num).toDouble()),
-                  style: GoogleFonts.outfit(
-                    color: isLunas ? colors.textMuted : accentColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    decoration: isLunas ? TextDecoration.lineThrough : null,
-                  ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        formatFullRupiah((item['amount'] as num).toDouble()),
+                        style: GoogleFonts.outfit(
+                          color: isLunas ? colors.textMuted : accentColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          decoration: isLunas ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                    ),
+                    if (!isLunas)
+                      GestureDetector(
+                        onTap: () => _showSettleDialog(item),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: colors.green.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: colors.green.withOpacity(0.35)),
+                          ),
+                          child: Text(
+                            widget.appLanguage == 'en' ? 'Settle' : 'Tandai Lunas',
+                            style: GoogleFonts.outfit(
+                              color: colors.green,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -566,7 +962,7 @@ class _HutangPiutangScreenState extends State<HutangPiutangScreen> {
             color: colors.card,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             onSelected: (val) {
-              if (val == 'lunas') _markLunas(item);
+              if (val == 'lunas') _showSettleDialog(item);
               if (val == 'delete') _deleteItem(item);
             },
             itemBuilder: (ctx) => [

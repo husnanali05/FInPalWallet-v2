@@ -67,8 +67,7 @@ Dokumen ini menjadi sumber kebenaran (*Single Source of Truth*) untuk rencana pe
 | :--- | :--- | :--- | :--- | :---: |
 | `TC-301` | Fase 3 (P1) | Guest Mode → Supabase Login sync tanpa duplikasi, `/api/config` no-secret-leak, & Backup/Restore `.json` / Base64 v1 | Backend `17/17` PASS (`GET /api/config` test); Flutter `28/28` PASS (`vault_snapshot_test`, `supabase_sync_service_test`, `cloud_sync_widget_test`, `widget_test`); `flutter analyze` 0 issues; `flutter build web` sukses (16.1s, Wasm dry run OK) | `PASS` |
 | `TC-302` | Fase 3 (P2) | Smart AI v2: Ekstraksi multi-tx 1 chat (Gemini & Tier 4 Offline), auto-compress struk, & badge provider 4-Tier | Backend `19/19` PASS (`parsers.test.ts` multi-tx, `aiRouter.test.ts` Gemini multi-tx); Flutter `32/32` PASS (`smart_ai_v2_test.dart`); `flutter analyze` 0 issues; `flutter build web` sukses (15.8s, Wasm dry run OK) | `PASS` |
-| `TC-302` | Fase 3 (P2) | Smart AI v2: Multi-tx extraction & kompresi struk `< 150KB` | `TODO` |
-| `TC-303` | Fase 3 (P3) | Split Bill rounding + "Tandai Lunas" sinkron ke saldo Wallet | `TODO` |
+| `TC-303` | Fase 3 (P3) | Split Bill rounding + "Tandai Lunas" sinkron ke saldo Wallet | Backend `19/19` PASS; Flutter `41/41` PASS (`split_bill_and_settlement_test.dart`: Hamilton rounding bebas selisih, konsistensi saldo Wallet saat talangi + pelunasan + batal lunas, & widget test mobile 375x812/390x844); `flutter analyze` 0 issues; `flutter build web` sukses (16.5s, Wasm dry run OK) | `PASS` |
 | `TC-304` | Fase 3 (P4) | Recurring transactions edge-case tgl 29–31 & anti-duplicate | `TODO` |
 | `TC-305` | Fase 3 (P5) | Financial Health Score (0–100) & Monthly Wrapped card | `TODO` |
 | `TC-306` | Fase 3 (P6) | Daily Tracking Streak & No-Spend Challenge | `TODO` |

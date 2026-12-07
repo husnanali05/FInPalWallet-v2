@@ -20,6 +20,7 @@ import 'screens/cloud_sync_screen.dart';
 import 'screens/hutang_piutang_screen.dart';
 import 'screens/kelola_akun_screen.dart';
 import 'screens/manajemen_kategori_screen.dart';
+import 'screens/split_bill_screen.dart';
 import 'screens/tambah_transaksi_screen.dart';
 import 'screens/target_tabungan_screen.dart';
 import 'services/ai_service.dart';
@@ -29,6 +30,7 @@ import 'utils/api_config.dart';
 import 'utils/finance_calculators.dart';
 import 'utils/formatters.dart';
 import 'utils/image_compressor.dart';
+import 'utils/split_bill_calculator.dart';
 import 'utils/storage_guard.dart';
 import 'utils/theme.dart';
 import 'utils/vault_snapshot.dart';
@@ -8534,6 +8536,17 @@ class _MainChassisState extends State<MainChassis>
           ),
           _buildSettingsItemTile(
             colors: colors,
+            title: isEn ? 'Split Bill' : 'Split Bill Nongkrong',
+            subtitle: isEn
+                ? 'Split hangout bills with tax/discount into Debts & Loans'
+                : 'Bagi tagihan nongkrong (pajak/diskon) otomatis ke Hutang Piutang',
+            icon: Icons.receipt_long_rounded,
+            iconBgColor: const Color(0xFFE0F2F1),
+            iconColor: const Color(0xFF00897B),
+            onTap: () => _showSplitBillSheet(colors),
+          ),
+          _buildSettingsItemTile(
+            colors: colors,
             title: isEn ? 'Attachment Gallery' : 'Galeri Lampiran',
             subtitle: isEn ? 'View and share transaction photos' : 'Lihat dan bagikan foto transaksi',
             icon: Icons.collections_rounded,
@@ -8795,6 +8808,40 @@ class _MainChassisState extends State<MainChassis>
     );
   }
 
+  Future<void> _showSplitBillSheet(NectarTheme colors) async {
+    final payload = await Navigator.push<SplitBillSavePayload>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => SplitBillScreen(
+          isDark: isDark,
+          appLanguage: _appLanguage,
+          userAccounts: userAccounts,
+          getAccountBalance: _getAccountBalance,
+        ),
+      ),
+    );
+    if (payload == null) return;
+
+    setState(() {
+      _hutangPiutangList.insertAll(0, payload.debtEntries);
+    });
+    _saveHutangPiutangList();
+    if (payload.walletTransaction != null) {
+      _applyManualTransaction(payload.walletTransaction!);
+    }
+
+    final isEn = _appLanguage == 'en';
+    final count = payload.debtEntries.length;
+    final walletNote = payload.walletTransaction != null
+        ? (isEn ? ' & Wallet updated' : ' & Wallet diperbarui')
+        : '';
+    _triggerNotification(
+      isEn
+          ? 'Split bill saved ($count debt/receivable entries)$walletNote!'
+          : 'Split bill tersimpan ($count catatan Hutang/Piutang)$walletNote!',
+    );
+  }
+
   void _showHutangPiutangSheet(NectarTheme colors) {
     Navigator.push(
       context,
@@ -8803,6 +8850,10 @@ class _MainChassisState extends State<MainChassis>
           isDark: isDark,
           appLanguage: _appLanguage,
           initialList: _hutangPiutangList,
+          userAccounts: userAccounts,
+          getAccountBalance: _getAccountBalance,
+          onRecordTransaction: _applyManualTransaction,
+          onDeleteTransaction: _deleteTransaction,
           onListChanged: (updatedList) {
             setState(() {
               _hutangPiutangList = updatedList;

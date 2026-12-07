@@ -4,7 +4,13 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P2)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P3)
+
+### Added (Fase 3 P3: Split Bill Nongkrong & Pelunasan ke Wallet)
+- Kalkulator **Split Bill Nongkrong** (`lib/utils/split_bill_calculator.dart`, `lib/screens/split_bill_screen.dart`) mendukung mode **Bagi Rata** maupun **Per Item**, diskon (`Rp`/`%`), service charge (`%`), pajak/PB1 (`%`), pembulatan *Hamilton Largest Remainder* bebas selisih terhadap grand total, opsi pembayar (Kamu / teman), salin rincian ke clipboard, dan integrasi otomatis ke daftar **Hutang/Piutang** serta pencatatan pengeluaran **Wallet** (*Talangi Semua*, *Porsi Saya Saja*, atau *Hanya Piutang*).
+- Mesin pelunasan **DebtSettlementEngine** (`lib/utils/debt_settlement_engine.dart`) dan pembaruan `lib/screens/hutang_piutang_screen.dart` dengan tombol cepat **Tandai Lunas** + dialog pilihan akun **Wallet** (menambah `income` saat piutang lunas / mencatat `expense` saat hutang dibayar tanpa double-counting base balance, plus pembalikan transaksi otomatis saat **Batal Lunas**).
+- Integrasi menu **Split Bill Nongkrong** di **Settings → Fitur Tambahan** dan AppBar/Empty-State **Hutang Piutang** (`lib/main.dart`).
+- Test suite baru: `test/split_bill_and_settlement_test.dart` (9 unit + widget test untuk kalkulasi split, konsistensi saldo wallet, dan alur pelunasan UI).
 
 ### Added (Fase 3 P2: Smart AI v2)
 - Ekstraksi **multi-transaksi dalam 1 pesan chat** di sisi server (`api/_lib/types.ts`, `api/_lib/prompts.ts`, `api/_lib/parsers.ts`) termasuk upgrade **Tier 4 Local Deterministic Parser** untuk pemisahan klausa Bahasa Indonesia/Inggris (`sama`, `dan`, `terus`, `lalu`, `plus`, `, `, `;`) tanpa memecah pemisah desimal angka.
