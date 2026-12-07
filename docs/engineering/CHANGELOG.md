@@ -4,7 +4,13 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P4)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P5)
+
+### Added (Fase 3 P5: Financial Health Score 0–100 & Monthly FinPal Wrapped)
+- Kalkulator skor & ringkasan bulanan `FinancialHealthCalculator` (`lib/utils/financial_health_calculator.dart`) menghitung **Financial Health Score (0–100)** berbasis 4 pilar (*Rasio Tabungan 35 poin*, *Disiplin Anggaran 25 poin*, *Keamanan Hutang 20 poin*, *Konsistensi & Cadangan 20 poin*) lengkap dengan proteksi *empty-user guard* (0 transaksi = `Grade -` / *Belum Ada Data*, nol `NaN`/division-by-zero) dan generator persona **Monthly FinPal Wrapped**.
+- Layar baru `FinPalWrappedScreen` (`lib/screens/finpal_wrapped_screen.dart`) berisi pemilih bulan, gauge skor 0–100 beserta rincian 4 pilar, kartu gradien shareable **FinPal Wrapped** (`RepaintBoundary`), tombol **Unduh Kartu PNG** (`downloadBinaryFile` di `lib/utils/web_file_helper*.dart`), dan tombol **Salin Ringkasan**.
+- Integrasi `FinancialHealthCalculator` ke kartu *Kesehatan Finansial* pada tab **Laporan** (menggantikan status keliru merah pada user kosong, menampilkan `XX/100` + pintasan **Wrapped ✨**) serta menu **Skor Finansial & Wrapped** di **Settings → Fitur Tambahan** (`lib/main.dart`).
+- Test suite baru: `test/financial_health_wrapped_test.dart` (6 unit + widget test untuk empty user, skor A/D, user expense-only, isolasi bulan Wrapped, dan layout mobile `375x812`).
 
 ### Added (Fase 3 P4: Transaksi Berulang & Pengingat Tagihan)
 - Model `RecurringRule` (`lib/models/recurring_rule.dart`, diekspor lewat `lib/models/models.dart`) mendukung jadwal harian, mingguan, bulanan, dan tahunan dengan `anchorDay` (`1..31`) agar tanggal 29/30/31 tidak bergeser permanen setelah Februari atau bulan 30 hari.

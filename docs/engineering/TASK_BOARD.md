@@ -19,7 +19,7 @@
 | `T-012` | Fase 3 | **[P2]** Smart AI v2 (Multi-transaksi dalam 1 chat + Auto-compress struk sisi client ~150KB + UI sumber provider AI) | P2 | `DONE` | Backend `19/19` & Flutter `32/32` PASS; `flutter analyze` 0 issues; Web build sukses |
 | `T-013` | Fase 3 | **[P3]** Split Bill Nongkrong terintegrasi Hutang/Piutang + Tombol "Tandai Lunas" ke Wallet | P3 | `DONE` | Backend `19/19` & Flutter `41/41` PASS (`split_bill_and_settlement_test.dart`); `flutter analyze` 0 issues; Web build sukses |
 | `T-014` | Fase 3 | **[P4]** Transaksi Berulang & Pengingat Tagihan (Recurring & Bills) | P4 | `DONE` | Backend `19/19` & Flutter `50/50` PASS (`recurring_bills_test.dart`); `flutter analyze` 0 issues; Web build sukses |
-| `T-015` | Fase 3 | **[P5]** Financial Health Score (0–100) & Monthly FinPal Wrapped (Shareable Card) | P5 | `TODO` | Test formula skor (termasuk user kosong/0 tx) & render widget card |
+| `T-015` | Fase 3 | **[P5]** Financial Health Score (0–100) & Monthly FinPal Wrapped (Shareable Card) | P5 | `DONE` | Backend `19/19` & Flutter `56/56` PASS (`financial_health_wrapped_test.dart`); `flutter analyze` 0 issues; Web build sukses |
 | `T-016` | Fase 3 | **[P6]** Gamifikasi Retensi (Daily Tracking Streak & No-Spend Challenge) | P6 | `TODO` | Test perhitungan streak lintas hari & reset/completion challenge |
 | `T-017` | Fase 3 | **[P7]** Privacy & Security Upgrade (App PIN Lock 4–6 digit + Full Privacy Masking) | P7 | `TODO` | Test verifikasi PIN hash, lock/unlock flow, & masking nominal |
 | `T-018` | Fase 4 | Full Regression QA (Backend + Flutter Unit/Widget + E2E Browser Desktop & Mobile + PWA) | P0 | `TODO` | Seluruh test case `TEST_PLAN_AND_RESULTS.md` berstatus `PASS` |

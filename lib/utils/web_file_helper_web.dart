@@ -5,10 +5,11 @@ import 'dart:js' as js;
 
 bool get supportsDirectJsonFileTransfer => true;
 
-bool downloadJsonFile(String fileName, String content) {
+bool _triggerBlobDownload(String fileName, List<int> bytes, String mimeType) {
   try {
-    final b64Content = base64Encode(utf8.encode(content));
+    final b64Content = base64Encode(bytes);
     final b64Name = base64Encode(utf8.encode(fileName));
+    final b64Mime = base64Encode(utf8.encode(mimeType));
     js.context.callMethod('eval', [
       '''
       (function() {
@@ -18,7 +19,8 @@ bool downloadJsonFile(String fileName, String content) {
           bytes[i] = bin.charCodeAt(i);
         }
         var name = atob('$b64Name');
-        var blob = new Blob([bytes], {type: 'application/json;charset=utf-8;'});
+        var mime = atob('$b64Mime');
+        var blob = new Blob([bytes], {type: mime});
         var url = window.URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
@@ -34,6 +36,22 @@ bool downloadJsonFile(String fileName, String content) {
   } catch (_) {
     return false;
   }
+}
+
+bool downloadJsonFile(String fileName, String content) {
+  return _triggerBlobDownload(
+    fileName,
+    utf8.encode(content),
+    'application/json;charset=utf-8;',
+  );
+}
+
+bool downloadBinaryFile(
+  String fileName,
+  List<int> bytes, {
+  String mimeType = 'image/png',
+}) {
+  return _triggerBlobDownload(fileName, bytes, mimeType);
 }
 
 Future<String?> pickJsonFileContent() {

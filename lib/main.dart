@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'models/models.dart';
 import 'screens/category_detail_screen.dart';
 import 'screens/cloud_sync_screen.dart';
+import 'screens/finpal_wrapped_screen.dart';
 import 'screens/hutang_piutang_screen.dart';
 import 'screens/kelola_akun_screen.dart';
 import 'screens/manajemen_kategori_screen.dart';
@@ -29,6 +30,7 @@ import 'services/supabase_sync_service.dart';
 import 'utils/amount_parser.dart';
 import 'utils/api_config.dart';
 import 'utils/finance_calculators.dart';
+import 'utils/financial_health_calculator.dart';
 import 'utils/formatters.dart';
 import 'utils/image_compressor.dart';
 import 'utils/recurring_scheduler.dart';
@@ -5569,28 +5571,31 @@ class _MainChassisState extends State<MainChassis>
     final sortedExpenseCats = catSumExpense.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     final topCategory = sortedExpenseCats.isNotEmpty ? sortedExpenseCats.first : null;
 
-    String healthStatus = 'Cukup';
-    String healthEmoji = '😐';
-    String healthAdvice = 'Coba tabung minimal 20% dari pendapatan, bestie! 💅';
+    final healthReport = FinancialHealthCalculator.computeHealthScore(
+      transactions: filteredTxs,
+      budgets: budgets,
+      hutangPiutang: _hutangPiutangList,
+      totalAssets: _getAccountBalance('all'),
+      currentSavings: currentSavings,
+    );
+
+    final isEn = _appLanguage == 'en';
+    String healthStatus = isEn ? healthReport.statusEn : healthReport.statusId;
+    String healthEmoji = healthReport.emoji;
+    String healthAdvice = isEn ? healthReport.adviceEn : healthReport.adviceId;
     Color healthColorA = const Color(0xFFFF8C00);
     Color healthColorB = const Color(0xFFFF4757);
 
-    if (ratioPct >= 20.0) {
-      healthStatus = 'Sehat';
-      healthEmoji = '💚';
-      healthAdvice = 'Keren bestie! Tabunganmu di atas 20% — pertahankan! 💎';
+    if (!healthReport.hasActivity) {
+      healthColorA = colors.accent;
+      healthColorB = colors.accentLight;
+    } else if (healthReport.score >= 65) {
       healthColorA = const Color(0xFF00C9A7);
       healthColorB = const Color(0xFF00D68F);
-    } else if (ratioPct > 0.0) {
-      healthStatus = 'Cukup';
-      healthEmoji = '🟡';
-      healthAdvice = 'Hampir! Coba kurangi pengeluaran 10-15% lagi, bestie! 💅';
+    } else if (healthReport.score >= 45) {
       healthColorA = const Color(0xFFF97316);
       healthColorB = const Color(0xFFFBBF24);
     } else {
-      healthStatus = 'Kurang Sehat';
-      healthEmoji = '🔴';
-      healthAdvice = 'Waduh, pengeluaran melebihi pendapatan. Rem dulu bestie! 💀';
       healthColorA = const Color(0xFFFF4757);
       healthColorB = const Color(0xFFFF6B81);
     }
@@ -5805,9 +5810,12 @@ class _MainChassisState extends State<MainChassis>
                           children: [
                             Row(
                               children: [
-                                Text(
-                                  'Kesehatan Finansial',
-                                  style: GoogleFonts.outfit(color: colors.textMuted, fontSize: 10, fontWeight: FontWeight.w500),
+                                Flexible(
+                                  child: Text(
+                                    isEn ? 'Financial Health' : 'Kesehatan Finansial',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.outfit(color: colors.textMuted, fontSize: 10, fontWeight: FontWeight.w500),
+                                  ),
                                 ),
                                 const SizedBox(width: 6),
                                 Container(
@@ -5817,10 +5825,10 @@ class _MainChassisState extends State<MainChassis>
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
-                                    '${ratioPct.toStringAsFixed(1)}%',
+                                    '${healthReport.score}/100',
                                     style: GoogleFonts.outfit(
                                       color: healthColorA,
-                                      fontSize: 8,
+                                      fontSize: 8.5,
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
@@ -5828,44 +5836,70 @@ class _MainChassisState extends State<MainChassis>
                               ],
                             ),
                             const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                Text(
-                                  healthStatus,
-                                  style: GoogleFonts.outfit(
-                                      color: healthColorA,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.4),
-                                ),
-                                const SizedBox(width: 8),
-                                GestureDetector(
-                                  onTap: () => _showAIInsightsSheet(colors),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: colors.accent.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.auto_awesome_rounded, color: colors.accent, size: 9),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          'AI Insights',
-                                          style: GoogleFonts.outfit(
-                                            color: colors.accent,
-                                            fontSize: 8.5,
-                                            fontWeight: FontWeight.w700,
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  Text(
+                                    healthStatus,
+                                    style: GoogleFonts.outfit(
+                                        color: healthColorA,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.4),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => _showAIInsightsSheet(colors),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: colors.accent.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.auto_awesome_rounded, color: colors.accent, size: 9),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            'AI Insights',
+                                            style: GoogleFonts.outfit(
+                                              color: colors.accent,
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => _showFinPalWrappedSheet(
+                                      colors,
+                                      initialMonth: _laporanBaseDate,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                                      ),
+                                      child: Text(
+                                        'Wrapped ✨',
+                                        style: GoogleFonts.outfit(
+                                          color: const Color(0xFF10B981),
+                                          fontSize: 8.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 2),
                             Text(
@@ -8689,6 +8723,17 @@ class _MainChassisState extends State<MainChassis>
           ),
           _buildSettingsItemTile(
             colors: colors,
+            title: isEn ? 'Health Score & Wrapped' : 'Skor Finansial & Wrapped',
+            subtitle: isEn
+                ? 'View 0–100 financial health score and shareable monthly card'
+                : 'Lihat skor kesehatan 0–100 & kartu bulanan siap bagikan',
+            icon: Icons.insights_rounded,
+            iconBgColor: const Color(0xFFE8F5E9),
+            iconColor: const Color(0xFF00897B),
+            onTap: () => _showFinPalWrappedSheet(colors),
+          ),
+          _buildSettingsItemTile(
+            colors: colors,
             title: isEn ? 'Attachment Gallery' : 'Galeri Lampiran',
             subtitle: isEn ? 'View and share transaction photos' : 'Lihat dan bagikan foto transaksi',
             icon: Icons.collections_rounded,
@@ -8945,6 +8990,27 @@ class _MainChassisState extends State<MainChassis>
             });
             _saveAccounts();
           },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showFinPalWrappedSheet(
+    NectarTheme colors, {
+    DateTime? initialMonth,
+  }) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => FinPalWrappedScreen(
+          isDark: isDark,
+          appLanguage: _appLanguage,
+          transactions: transactions,
+          budgets: budgets,
+          hutangPiutang: _hutangPiutangList,
+          totalAssets: _getAccountBalance('all'),
+          currentSavings: currentSavings,
+          initialMonth: initialMonth ?? DateTime.now(),
         ),
       ),
     );
