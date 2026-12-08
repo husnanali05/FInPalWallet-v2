@@ -4,6 +4,13 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
+## [2.0.0] - 2026-12-08 (Go-Live Production di Vercel — Rp 0/bulan)
+
+### Released & Verified (`T-020`)
+- **Production Deployment Live:** `https://finpal-wallet-v2.vercel.app` terhubung ke GitHub `husnanali05/FInPalWallet-v2` (project `finpal-wallet-v2` di Vercel) + Supabase Free Tier (`upirxnvvmknohkmblama.supabase.co`).
+- **Vercel Node.js 22 ESM Fix (`ERR-018`):** Menambahkan ekstensi `.js` eksplisit pada seluruh import relatif di `api/**/*.ts` + regression test otomatis sehingga seluruh endpoint serverless berjalan mulus pada runtime Node.js 22 ESM Vercel.
+- **Live Post-Deploy Smoke Test (`TC-402`):** `GET /`, `GET /manifest.json`, `GET /api/health`, `GET /api/config` (`cloudSyncEnabled: true`), `POST /api/ai/chat` (ekstraksi multi-transaksi), dan `POST /api/ai/critique` terverifikasi `HTTP 200` dengan security headers aktif.
+
 ## [2.0.0-rc1] - 2026-12-08 (Fase 0–3 Complete & Fase 4 QA/Security Hardened)
 
 ### Changed & Hardened (Fase 4: Full Regression QA, Security Audit & Go-Live Readiness)
