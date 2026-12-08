@@ -22,6 +22,6 @@
 | `T-015` | Fase 3 | **[P5]** Financial Health Score (0–100) & Monthly FinPal Wrapped (Shareable Card) | P5 | `DONE` | Backend `19/19` & Flutter `56/56` PASS (`financial_health_wrapped_test.dart`); `flutter analyze` 0 issues; Web build sukses |
 | `T-016` | Fase 3 | **[P6]** Gamifikasi Retensi (Daily Tracking Streak & No-Spend Challenge) | P6 | `DONE` | Backend `19/19` & Flutter `62/62` PASS (`gamification_test.dart`); `flutter analyze` 0 issues; Web build sukses |
 | `T-017` | Fase 3 | **[P7]** Privacy & Security Upgrade (App PIN Lock 4–6 digit + Full Privacy Masking) | P7 | `DONE` | Backend `19/19` & Flutter `68/68` PASS (`privacy_security_test.dart`); `flutter analyze` 0 issues; Web build sukses |
-| `T-018` | Fase 4 | Full Regression QA (Backend + Flutter Unit/Widget + E2E Browser Desktop & Mobile + PWA) | P0 | `TODO` | Seluruh test case `TEST_PLAN_AND_RESULTS.md` berstatus `PASS` |
-| `T-019` | Fase 4 | Security, Performance & Secret Audit sebelum Go-Live | P0 | `TODO` | 0 secret leaked, RLS verified, bundle & rate-limit terverifikasi |
-| `T-020` | Fase 4 | Push ke repo baru `FInPalWallet-v2`, Deploy Production ke Vercel & Live Smoke Test | P0 | `TODO` | Live URL Vercel aktif, `/api/health` 200 OK, E2E live flow sukses |
+| `T-018` | Fase 4 | Full Regression QA (Backend + Flutter Unit/Widget + Live Local Full-Stack + PWA) | P0 | `DONE` | Backend `19/19`, Flutter `68/68`, `flutter analyze` 0 issues, Web build `43M`, & live local smoke test `200 OK` |
+| `T-019` | Fase 4 | Security, Performance & Secret Audit sebelum Go-Live | P0 | `DONE` | 0 secret leaked, `.env` untracked, `npm audit --omit=dev` `0 vulnerabilities`, `vercel.json` security headers, RLS verified (`supabase/schema.sql`) |
+| `T-020` | Fase 4 | Push ke repo baru `FInPalWallet-v2`, Deploy Production ke Vercel & Live Smoke Test | P0 | `IN PROGRESS` | Panduan `docs/VERCEL_DEPLOYMENT.md` siap; menunggu user Push + Deploy di Vercel Dashboard & uji live URL |

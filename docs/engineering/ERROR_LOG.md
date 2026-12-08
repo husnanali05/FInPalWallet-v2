@@ -120,13 +120,13 @@ Dokumen ini mencatat **setiap error, bug, kegagalan build/test, maupun temuan au
 - **Regression Test:** `flutter analyze --no-pub` (0 issues) dan `flutter test --no-pub` (18/18 PASS tanpa suppression).
 
 ### `ERR-013` — Temuan Lint Baseline Flutter & Kerentanan Dependensi NPM
-- **Tanggal:** 2026-12-05 | **Fase:** Fase 0 → Fase 2 (`T-009`) | **Severity:** `P3` | **Status:** `Open (NPM Moderate Only)`
+- **Tanggal:** 2026-12-05 (Ditutup 2026-12-08) | **Fase:** Fase 0 → Fase 4 (`T-019`) | **Severity:** `P3` | **Status:** `Fixed / Verified`
 - **Gejala:**
-  1. *(Resolved)* 3 info lint Flutter (`avoid_print` & `dangling_library_doc_comments`).
-  2. *(Remaining)* `npm audit` menyisakan 2 `moderate` pada `qs` (`2.2.5 - 6.16.0`) dari `express` 4.x.
-- **Root Cause Analysis:** `print` & missing `library;` di kode lama sudah diperbaiki; `express` 4.21.2 mengikat `qs` 6.x (update penuh dievaluasi di Fase 4).
-- **Solusi Terimplementasi (Flutter):** `print` diganti `debugPrint`, `library;` ditambahkan di `lib/models/models.dart`, dan `.github/workflows/ci.yml` dikembalikan ke strict `flutter analyze`.
-- **Regression Test:** `flutter analyze --no-pub` keluar kode `0` dengan `No issues found!`.
+  1. *(Resolved Fase 2)* 3 info lint Flutter (`avoid_print` & `dangling_library_doc_comments`).
+  2. *(Resolved Fase 4)* `npm audit` menyisakan 2 `moderate` pada `qs` (`2.2.5 - 6.16.0`) dari `express` 4.x.
+- **Root Cause Analysis:** `print` & missing `library;` di kode lama sudah diperbaiki di Fase 2; package lock lama mengikat `qs` versi rentan sampai `npm audit fix` dijalankan pada Fase 4.
+- **Solusi Terimplementasi:** `print` diganti `debugPrint`, `library;` ditambahkan di `lib/models/models.dart`, `.github/workflows/ci.yml` dikembalikan ke strict `flutter analyze`, dan dependensi NPM diperbarui lewat `npm audit fix`.
+- **Regression Test:** `flutter analyze --no-pub` (`No issues found!`) dan `npm audit --omit=dev` (`found 0 vulnerabilities`).
 
 ### `ERR-014` — `flutter analyze` Mengembalikan Exit Code 1 karena `info` Level Lints
 - **Tanggal:** 2026-12-05 | **Fase:** Fase 1 (`T-007`) | **Severity:** `P3` | **Status:** `Fixed / Verified`

@@ -4,6 +4,14 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
+## [2.0.0-rc1] - 2026-12-08 (Fase 0–3 Complete & Fase 4 QA/Security Hardened)
+
+### Changed & Hardened (Fase 4: Full Regression QA, Security Audit & Go-Live Readiness)
+- **Dependency Patching (`ERR-013` Resolved):** Memperbarui dependensi melalui `npm audit fix` sehingga `npm audit --omit=dev` mencatat **0 vulnerabilities**.
+- **Vercel Security Headers & Build Hardening (`vercel.json`, `scripts/vercel-build.sh`):** Menambahkan header keamanan HTTP (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(self), geolocation=()`), `Cache-Control: no-store` pada `/api/*`, serta hardening `safe.directory` + `--no-analytics` pada build Flutter Vercel.
+- **Dokumentasi Go-Live (`README.md`, `docs/VERCEL_DEPLOYMENT.md`):** Menghapus seluruh sisa dokumentasi legacy Datadog/GCP/vLLM dari `README.md`, merangkum arsitektur Rp 0/bulan + fitur P1–P7, dan menyusun panduan deployment Vercel Hobby step-by-step.
+- **Live Local Full-Stack QA (`dist/server.cjs` + `build/web`):** Memverifikasi serving SPA `/`, `/manifest.json`, `/api/health`, `/api/config`, `/api/ai/chat` (multi-tx), dan `/api/ai/critique` dengan hasil 100% sesuai.
+
 ## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P7 Complete)
 
 ### Added (Fase 3 P7: Privacy & Security Upgrade — App PIN Lock & Full Privacy Masking)
