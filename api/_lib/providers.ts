@@ -1,4 +1,4 @@
-import type { ChatHistoryItem } from './types';
+import type { ChatHistoryItem } from './types.js';
 
 export type FetchLike = typeof fetch;
 

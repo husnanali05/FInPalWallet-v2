@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { createRateLimiter } from '../../api/_lib/rateLimiter';
 import type { ApiRequest, ApiResponse } from '../../api/_lib/types';
@@ -219,4 +221,39 @@ test('GET /api/config returns Supabase client status without leaking service or 
     if (prevGem === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevGem;
   }
+});
+
+test('all relative imports inside api/**/*.ts include explicit .js ESM extensions (ERR-018)', () => {
+  const apiDir = path.resolve(process.cwd(), 'api');
+  const tsFiles: string[] = [];
+
+  function walk(dir: string) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.name.endsWith('.ts')) {
+        tsFiles.push(fullPath);
+      }
+    }
+  }
+
+  walk(apiDir);
+  assert.ok(tsFiles.length >= 10);
+
+  const relativeImportRe = /\bfrom\s+['"](\.[^'"]+)['"]/g;
+  const missingExt: string[] = [];
+
+  for (const file of tsFiles) {
+    const src = fs.readFileSync(file, 'utf8');
+    let match: RegExpExecArray | null;
+    while ((match = relativeImportRe.exec(src)) !== null) {
+      const spec = match[1];
+      if (!spec.endsWith('.js') && !spec.endsWith('.json')) {
+        missingExt.push(`${path.relative(process.cwd(), file)} -> ${spec}`);
+      }
+    }
+  }
+
+  assert.deepEqual(missingExt, []);
 });

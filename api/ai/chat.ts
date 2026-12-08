@@ -1,4 +1,4 @@
-import { routeChat, type RouterRuntimeOptions } from '../_lib/aiRouter';
+import { routeChat, type RouterRuntimeOptions } from '../_lib/aiRouter.js';
 import {
   guardAiPostRequest,
   sanitizeByok,
@@ -7,9 +7,9 @@ import {
   sanitizeLanguage,
   sanitizeToday,
   validateChatMessage,
-} from '../_lib/httpHelpers';
-import type { RateLimiter } from '../_lib/rateLimiter';
-import type { ApiRequest, ApiResponse } from '../_lib/types';
+} from '../_lib/httpHelpers.js';
+import type { RateLimiter } from '../_lib/rateLimiter.js';
+import type { ApiRequest, ApiResponse } from '../_lib/types.js';
 
 export function createChatHandler(
   deps: { limiter?: RateLimiter; runtime?: RouterRuntimeOptions } = {},

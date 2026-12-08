@@ -1,4 +1,4 @@
-import type { CritiqueRequest } from './types';
+import type { CritiqueRequest } from './types.js';
 
 function resolveToneInstruction(language: string): string {
   if (language === 'en') {

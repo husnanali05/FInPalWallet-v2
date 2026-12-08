@@ -1,12 +1,12 @@
-import { routeCritique, type RouterRuntimeOptions } from '../_lib/aiRouter';
+import { routeCritique, type RouterRuntimeOptions } from '../_lib/aiRouter.js';
 import {
   guardAiPostRequest,
   sanitizeByok,
   sanitizeCurrency,
   sanitizeLanguage,
-} from '../_lib/httpHelpers';
-import type { RateLimiter } from '../_lib/rateLimiter';
-import type { ApiRequest, ApiResponse } from '../_lib/types';
+} from '../_lib/httpHelpers.js';
+import type { RateLimiter } from '../_lib/rateLimiter.js';
+import type { ApiRequest, ApiResponse } from '../_lib/types.js';
 
 function toFiniteNonNegative(val: unknown): number | null {
   if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {

@@ -4,15 +4,15 @@ import {
   extractJsonObject,
   normalizeTransactionResponse,
   parseLocalChatFallback,
-} from './parsers';
-import { buildChatSystemPrompt, buildCritiquePrompt, buildReceiptPrompt } from './prompts';
+} from './parsers.js';
+import { buildChatSystemPrompt, buildCritiquePrompt, buildReceiptPrompt } from './prompts.js';
 import {
   callGeminiProvider,
   callGroqProvider,
   callOpenRouterProvider,
   ProviderError,
   type FetchLike,
-} from './providers';
+} from './providers.js';
 import type {
   AiProviderTier,
   ByokConfig,
@@ -22,7 +22,7 @@ import type {
   ProviderAttempt,
   ReceiptRequest,
   TransactionExtractionResult,
-} from './types';
+} from './types.js';
 
 export interface RouterRuntimeOptions {
   fetchImpl?: FetchLike;

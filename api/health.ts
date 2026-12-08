@@ -1,5 +1,5 @@
-import { applyCorsAndSecurityHeaders } from './_lib/httpHelpers';
-import type { ApiRequest, ApiResponse } from './_lib/types';
+import { applyCorsAndSecurityHeaders } from './_lib/httpHelpers.js';
+import type { ApiRequest, ApiResponse } from './_lib/types.js';
 
 export default function handler(req: ApiRequest, res: ApiResponse): void {
   if (applyCorsAndSecurityHeaders(req, res)) {

@@ -1,4 +1,4 @@
-import { routeReceipt, type RouterRuntimeOptions } from '../_lib/aiRouter';
+import { routeReceipt, type RouterRuntimeOptions } from '../_lib/aiRouter.js';
 import {
   guardAiPostRequest,
   sanitizeByok,
@@ -6,9 +6,9 @@ import {
   sanitizeLanguage,
   sanitizeToday,
   validateImageDataUrl,
-} from '../_lib/httpHelpers';
-import type { RateLimiter } from '../_lib/rateLimiter';
-import type { ApiRequest, ApiResponse } from '../_lib/types';
+} from '../_lib/httpHelpers.js';
+import type { RateLimiter } from '../_lib/rateLimiter.js';
+import type { ApiRequest, ApiResponse } from '../_lib/types.js';
 
 export function createReceiptHandler(
   deps: { limiter?: RateLimiter; runtime?: RouterRuntimeOptions } = {},

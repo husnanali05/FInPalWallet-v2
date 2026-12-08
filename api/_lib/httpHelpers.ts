@@ -1,6 +1,6 @@
-import type { RateLimiter } from './rateLimiter';
-import { defaultAiRateLimiter } from './rateLimiter';
-import type { ApiRequest, ApiResponse, ByokConfig, ChatHistoryItem } from './types';
+import type { RateLimiter } from './rateLimiter.js';
+import { defaultAiRateLimiter } from './rateLimiter.js';
+import type { ApiRequest, ApiResponse, ByokConfig, ChatHistoryItem } from './types.js';
 
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_HISTORY_ITEMS = 8;

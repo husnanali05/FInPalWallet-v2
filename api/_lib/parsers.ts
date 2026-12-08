@@ -2,7 +2,7 @@ import type {
   CritiqueRequest,
   ExtractedTransactionItem,
   TransactionExtractionResult,
-} from './types';
+} from './types.js';
 
 export const VALID_CATEGORIES = [
   'Food',
