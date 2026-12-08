@@ -4,14 +4,23 @@ import 'package:intl/intl.dart';
 // Updated by the Settings screen.
 String globalAppCurrency = 'IDR';
 
+// Global Full Privacy Masking setting — obscures amounts across all screens.
+bool globalPrivacyMask = false;
+
 // Global user-defined categories — loaded from SharedPreferences on startup.
 List<Map<String, dynamic>> globalUserCategories = [];
+
+String getMaskedFullCurrency() =>
+    globalAppCurrency == 'USD' ? '\$ ••••••' : 'Rp ••••••';
 
 /// Returns an abbreviated currency-formatted string.
 ///
 /// Examples (IDR):  75000 → "75k",  1500000 → "1.5jt"
 /// Examples (USD):  1500  → "$1K",  2000000 → "$2M"
-String formatRupiah(double val) {
+String formatRupiah(double val, {bool respectPrivacy = true}) {
+  if (respectPrivacy && globalPrivacyMask) {
+    return '••••';
+  }
   if (globalAppCurrency == 'USD') {
     if (val >= 1000000) {
       return '\$${(val / 1000000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}M';
@@ -31,7 +40,10 @@ String formatRupiah(double val) {
 ///
 /// Examples (IDR): "Rp 75.000"
 /// Examples (USD): "$75.00"
-String formatFullRupiah(double val) {
+String formatFullRupiah(double val, {bool respectPrivacy = true}) {
+  if (respectPrivacy && globalPrivacyMask) {
+    return getMaskedFullCurrency();
+  }
   if (globalAppCurrency == 'USD') {
     return NumberFormat.currency(locale: 'en_US', symbol: '\$', decimalDigits: 2).format(val);
   }

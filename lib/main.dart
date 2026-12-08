@@ -22,6 +22,7 @@ import 'screens/gamification_screen.dart';
 import 'screens/hutang_piutang_screen.dart';
 import 'screens/kelola_akun_screen.dart';
 import 'screens/manajemen_kategori_screen.dart';
+import 'screens/pin_lock_screen.dart';
 import 'screens/recurring_bills_screen.dart';
 import 'screens/split_bill_screen.dart';
 import 'screens/tambah_transaksi_screen.dart';
@@ -35,6 +36,7 @@ import 'utils/financial_health_calculator.dart';
 import 'utils/formatters.dart';
 import 'utils/gamification_engine.dart';
 import 'utils/image_compressor.dart';
+import 'utils/pin_security.dart';
 import 'utils/recurring_scheduler.dart';
 import 'utils/split_bill_calculator.dart';
 import 'utils/storage_guard.dart';
@@ -154,8 +156,10 @@ class _MainChassisState extends State<MainChassis>
   String? _mockNotificationMessage;
   bool _showNotificationBanner = false;
 
-  // ── NEW: Balance visibility
+  // ── NEW: Balance visibility & App PIN Lock
   bool _isBalanceHidden = false;
+  PinLockConfig _pinLockConfig = PinLockConfig.disabled;
+  bool _isPinLocked = false;
 
   // ── NEW: Period management
   // 'daily' | 'weekly' | 'monthly' | '3months' | '6months' | 'custom'
@@ -469,6 +473,22 @@ class _MainChassisState extends State<MainChassis>
             _gamificationState = GamificationState.fromJson(
               Map<String, dynamic>.from(decoded),
             );
+          }
+        } catch (_) {}
+      }
+
+      _isBalanceHidden = prefs.getBool('finpal_privacy_mode') ?? false;
+      globalPrivacyMask = _isBalanceHidden;
+
+      final pinLockString = prefs.getString('finpal_pin_lock_config');
+      if (pinLockString != null) {
+        try {
+          final dynamic decoded = jsonDecode(pinLockString);
+          if (decoded is Map) {
+            _pinLockConfig = PinLockConfig.fromJson(
+              Map<String, dynamic>.from(decoded),
+            );
+            _isPinLocked = _pinLockConfig.isEnabled;
           }
         } catch (_) {}
       }
@@ -1064,6 +1084,22 @@ class _MainChassisState extends State<MainChassis>
       jsonEncode(_gamificationState.toJson()),
     );
     _scheduleCloudSync();
+  }
+
+  Future<void> _savePinLockConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'finpal_pin_lock_config',
+      jsonEncode(_pinLockConfig.toJson()),
+    );
+  }
+
+  Future<void> _setPrivacyMask(bool enabled) async {
+    setState(() {
+      _isBalanceHidden = enabled;
+      globalPrivacyMask = enabled;
+    });
+    await _savePreference('finpal_privacy_mode', enabled);
   }
 
   Future<void> _syncGamificationState({bool notify = true}) async {
@@ -1899,7 +1935,33 @@ class _MainChassisState extends State<MainChassis>
             child: ClipRect(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
-                child: mainContent,
+                child: Stack(
+                  children: [
+                    mainContent,
+                    if (_isPinLocked && _pinLockConfig.isEnabled)
+                      Positioned.fill(
+                        child: PinLockOverlay(
+                          isDark: isDark,
+                          appLanguage: _appLanguage,
+                          config: _pinLockConfig,
+                          onConfigUpdated: (updatedCfg) {
+                            setState(() => _pinLockConfig = updatedCfg);
+                            _savePinLockConfig();
+                          },
+                          onUnlocked: () {
+                            setState(() => _isPinLocked = false);
+                          },
+                          onResetPinLock: () {
+                            setState(() {
+                              _pinLockConfig = PinLockConfig.disabled;
+                              _isPinLocked = false;
+                            });
+                            _savePinLockConfig();
+                          },
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2699,11 +2761,7 @@ class _MainChassisState extends State<MainChassis>
                               ),
                               const SizedBox(width: 6),
                               GestureDetector(
-                                onTap: () {
-                                  setState(() {
-                                    _isBalanceHidden = !_isBalanceHidden;
-                                  });
-                                },
+                                onTap: () => _setPrivacyMask(!_isBalanceHidden),
                                 child: Icon(
                                   _isBalanceHidden
                                       ? Icons.visibility_off_outlined
@@ -8900,6 +8958,16 @@ class _MainChassisState extends State<MainChassis>
         _buildSettingsGroupCard(colors, [
           _buildSettingsItemTile(
             colors: colors,
+            title: isEn ? 'Privacy & Security' : 'Privasi & Keamanan',
+            subtitle:
+                '${_pinLockConfig.isEnabled ? (isEn ? 'PIN Active' : 'PIN Aktif') : (isEn ? 'PIN Off' : 'PIN Nonaktif')} • ${_isBalanceHidden ? (isEn ? 'Masked' : 'Privasi Aktif') : (isEn ? 'Visible' : 'Nominal Terlihat')}',
+            icon: Icons.lock_rounded,
+            iconBgColor: const Color(0xFFEDE9FE),
+            iconColor: colors.accent,
+            onTap: () => _showPrivacySecuritySheet(colors),
+          ),
+          _buildSettingsItemTile(
+            colors: colors,
             title: isEn ? 'Language' : 'Bahasa',
             subtitle: _appLanguage == 'id' ? 'Indonesia' : 'English',
             icon: Icons.translate_rounded,
@@ -9131,6 +9199,30 @@ class _MainChassisState extends State<MainChassis>
               userAccounts = updatedAccounts;
             });
             _saveAccounts();
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showPrivacySecuritySheet(NectarTheme colors) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PrivacySecurityScreen(
+          isDark: isDark,
+          appLanguage: _appLanguage,
+          isPrivacyMaskEnabled: _isBalanceHidden,
+          pinConfig: _pinLockConfig,
+          onPrivacyMaskChanged: (enabled) => _setPrivacyMask(enabled),
+          onPinConfigChanged: (updatedCfg) {
+            setState(() => _pinLockConfig = updatedCfg);
+            _savePinLockConfig();
+          },
+          onLockNow: () {
+            if (_pinLockConfig.isEnabled) {
+              setState(() => _isPinLocked = true);
+            }
           },
         ),
       ),
@@ -10716,6 +10808,10 @@ class _MainChassisState extends State<MainChassis>
                                         _hutangPiutangList.clear();
                                         _recurringRules.clear();
                                         _gamificationState = GamificationState.empty;
+                                        _isBalanceHidden = false;
+                                        globalPrivacyMask = false;
+                                        _pinLockConfig = PinLockConfig.disabled;
+                                        _isPinLocked = false;
                                       });
                                       await _saveTransactions();
                                       await _saveBudgets();
@@ -10728,6 +10824,8 @@ class _MainChassisState extends State<MainChassis>
 
                                       final prefs = await SharedPreferences.getInstance();
                                       await prefs.remove('finpal_savings_goals');
+                                      await prefs.remove('finpal_pin_lock_config');
+                                      await prefs.remove('finpal_privacy_mode');
 
                                       if (!mounted) return;
                                       if (ctx.mounted) {

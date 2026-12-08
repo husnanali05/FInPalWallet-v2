@@ -4,7 +4,14 @@ Semua perubahan signifikan pada project ini dicatat mengikuti format [Keep a Cha
 
 ---
 
-## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P6)
+## [2.0.0-dev] - Unreleased (Fase 0, Fase 1, Fase 2 & Fase 3 P1–P7 Complete)
+
+### Added (Fase 3 P7: Privacy & Security Upgrade — App PIN Lock & Full Privacy Masking)
+- Utilitas kriptografi lokal `PinSecurity` & `PinLockConfig` (`lib/utils/pin_security.dart`): implementasi SHA-256 pure-Dart portabel (VM/JS/Wasm safe, lolos vektor FIPS 180-4), random salt 16-byte + *1.000-round key stretching*, constant-time comparison, serta *lockout* 30 detik setelah 5 kali percobaan gagal (disimpan lokal perangkat dan tidak pernah dikirim ke cloud).
+- **Full Privacy Masking** lintas seluruh halaman (`lib/utils/formatters.dart`): flag global `globalPrivacyMask` pada `formatRupiah` & `formatFullRupiah` (`Rp ••••••` / `\$ ••••••` / `••••`) dengan opsi opt-out eksplisit `respectPrivacy: false` jika diperlukan.
+- Layar `PinLockOverlay` dan `PrivacySecurityScreen` (`lib/screens/pin_lock_screen.dart`): keypad numerik responsif (`375x812` bebas overflow), dialog setup PIN 4/6 digit dengan konfirmasi ulang, verifikasi PIN saat ubah/nonaktifkan, kunci paksa 1-tap, lupa PIN confirmation, serta pratinjau langsung mode privasi.
+- Integrasi root ke `lib/main.dart`: penahanan layar lewat `PinLockOverlay` di atas `Stack` aplikasi saat terkunci, persistensi `finpal_pin_lock_config` & `finpal_privacy_mode`, sinkronisasi tombol mata di **Beranda** ke **Mode Privasi Penuh**, menu **Privasi & Keamanan** di **Settings → Preferensi Aplikasi**, dan pembersihan saat **Atur Ulang Data**.
+- Test suite baru: `test/privacy_security_test.dart` (6 unit + widget test mencakup vektor SHA-256, salted hash tanpa plaintext, brute-force lockout 5x, privacy masking IDR/USD, keypad `PinLockOverlay`, & flow setup PIN `375x812`).
 
 ### Added (Fase 3 P6: Gamifikasi Retensi — Daily Streak & No-Spend Challenge)
 - Model `GamificationState` dan `NoSpendChallenge` (`lib/models/gamification_state.dart`, diekspor lewat `lib/models/models.dart`) untuk menyimpan tanggal *Zero-Spend Check-In*, rekor streak terpanjang, jumlah tantangan selesai, dan konfigurasi tantangan aktif.
