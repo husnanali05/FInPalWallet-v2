@@ -48,8 +48,8 @@ function buildTierChain(
   const defaultModels: Record<Exclude<AiProviderTier, 'local-fallback'>, string> = {
     gemini: env.GEMINI_MODEL || 'gemini-2.5-flash',
     groq: isVision
-      ? env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
-      : env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+      ? env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b'
+      : env.GROQ_MODEL || 'qwen/qwen3.8-27b',
     openrouter: env.OPENROUTER_MODEL || 'openrouter/free',
   };
 
