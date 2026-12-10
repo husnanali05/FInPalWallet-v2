@@ -70,6 +70,10 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       scrollBehavior: AppScrollBehavior(),
       theme: ThemeData(
+        useMaterial3: true,
+        visualDensity: VisualDensity.adaptivePlatformDensity,
+        focusColor: const Color(0xFF7C3AED).withValues(alpha: 0.18),
+        hoverColor: const Color(0xFF7C3AED).withValues(alpha: 0.08),
         bottomSheetTheme: const BottomSheetThemeData(
           constraints: BoxConstraints(maxWidth: 480),
         ),
@@ -2760,14 +2764,28 @@ class _MainChassisState extends State<MainChassis>
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              GestureDetector(
-                                onTap: () => _setPrivacyMask(!_isBalanceHidden),
-                                child: Icon(
-                                  _isBalanceHidden
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  color: colors.textMuted,
-                                  size: 16,
+                              Semantics(
+                                button: true,
+                                label: _isBalanceHidden
+                                    ? (isEn ? 'Show balance' : 'Tampilkan saldo')
+                                    : (isEn ? 'Hide balance' : 'Sembunyikan saldo'),
+                                child: Tooltip(
+                                  message: _isBalanceHidden
+                                      ? (isEn ? 'Show balance' : 'Tampilkan saldo')
+                                      : (isEn ? 'Hide balance' : 'Sembunyikan saldo'),
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: GestureDetector(
+                                      onTap: () => _setPrivacyMask(!_isBalanceHidden),
+                                      child: Icon(
+                                        _isBalanceHidden
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                        color: colors.textMuted,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -2780,6 +2798,7 @@ class _MainChassisState extends State<MainChassis>
                               fontSize: 26,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -1,
+                              fontFeatures: colors.tabularFigures,
                             ),
                           ),
                         ],
@@ -2916,6 +2935,7 @@ class _MainChassisState extends State<MainChassis>
               color: amount == null ? colors.text : color,
               fontSize: 12,
               fontWeight: FontWeight.w700,
+              fontFeatures: colors.tabularFigures,
             ),
             overflow: TextOverflow.ellipsis,
           ),
@@ -3354,6 +3374,7 @@ class _MainChassisState extends State<MainChassis>
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_rounded, color: colors.text),
+          tooltip: 'Tutup Pencarian',
           onPressed: () {
             setState(() {
               _isSearchOpen = false;
@@ -3376,6 +3397,7 @@ class _MainChassisState extends State<MainChassis>
           if (_homeSearchQuery.isNotEmpty)
             IconButton(
               icon: Icon(Icons.clear_rounded, color: colors.text),
+              tooltip: 'Hapus Pencarian',
               onPressed: () {
                 setState(() {
                   _homeSearchQuery = '';
@@ -4611,6 +4633,7 @@ class _MainChassisState extends State<MainChassis>
                   ),
                   leading: IconButton(
                     icon: Icon(Icons.arrow_back, color: colors.textSub),
+                    tooltip: 'Kembali',
                     onPressed: () => Navigator.pop(ctx),
                   ),
                   elevation: 0,
@@ -7574,6 +7597,7 @@ class _MainChassisState extends State<MainChassis>
                 IconButton(
                   onPressed: () => _dismissPendingTransaction(tx.id),
                   icon: const Icon(Icons.close_rounded),
+                  tooltip: 'Abaikan Transaksi',
                   color: colors.textSub,
                   iconSize: 18,
                   padding: EdgeInsets.zero,

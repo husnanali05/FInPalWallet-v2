@@ -9,7 +9,7 @@ import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import type { ApiRequest, ApiResponse } from './api/_lib/types';
+import type { ApiJsonPayload, ApiRequest, ApiResponse } from './api/_lib/types';
 import chatHandler from './api/ai/chat';
 import critiqueHandler from './api/ai/critique';
 import receiptHandler from './api/ai/receipt';
@@ -22,11 +22,13 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '6mb' }));
+
 app.use(express.urlencoded({ limit: '6mb', extended: true }));
 
 function toApiRequest(req: Request): ApiRequest {
   return {
     method: req.method,
+    // SAFETY: Express IncomingHttpHeaders maps header names to string | string[] | undefined.
     headers: req.headers as Record<string, string | string[] | undefined>,
     body: req.body,
     socket: req.socket,
@@ -37,9 +39,10 @@ function toApiResponse(res: Response): ApiResponse {
   const wrapped: ApiResponse = {
     status(code: number) {
       res.status(code);
+
       return wrapped;
     },
-    json(body: unknown) {
+    json(body: ApiJsonPayload) {
       res.json(body);
     },
     setHeader(name: string, value: string) {
@@ -49,6 +52,7 @@ function toApiResponse(res: Response): ApiResponse {
       res.end(body);
     },
   };
+
   return wrapped;
 }
 
@@ -73,6 +77,7 @@ app.all('/api/ai/critique', async (req: Request, res: Response) => {
 });
 
 const flutterWebPath = path.join(process.cwd(), 'build/web');
+
 if (fs.existsSync(flutterWebPath)) {
   app.use(express.static(flutterWebPath));
   app.get('*', (_req: Request, res: Response) => {

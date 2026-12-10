@@ -87,7 +87,9 @@ test('buildLocalCritiqueFallback returns 3 non-empty friendly tips', () => {
     daysSinceLastSaving: 5,
     language: 'id',
   });
+
   assert.equal(tips.length, 3);
+
   for (const tip of tips) {
     assert.ok(tip.trim().length > 10);
   }

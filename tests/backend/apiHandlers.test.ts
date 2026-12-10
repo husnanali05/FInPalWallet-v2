@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { createRateLimiter } from '../../api/_lib/rateLimiter';
-import type { ApiRequest, ApiResponse } from '../../api/_lib/types';
+import type { ApiJsonPayload, ApiRequest, ApiResponse, JsonObject } from '../../api/_lib/types';
 import { createChatHandler } from '../../api/ai/chat';
 import { createCritiqueHandler } from '../../api/ai/critique';
 import { createReceiptHandler } from '../../api/ai/receipt';
@@ -12,16 +12,17 @@ import healthHandler from '../../api/health';
 
 function createMockRes() {
   let statusCode = 200;
-  let jsonBody: unknown = null;
+  let jsonBody: ApiJsonPayload = null;
   let ended = false;
   const headers: Record<string, string> = {};
 
   const res: ApiResponse = {
     status(code: number) {
       statusCode = code;
+
       return res;
     },
-    json(body: unknown) {
+    json(body: ApiJsonPayload) {
       jsonBody = body;
       ended = true;
     },
@@ -36,7 +37,8 @@ function createMockRes() {
   return {
     res,
     getStatus: () => statusCode,
-    getJson: () => jsonBody as Record<string, unknown>,
+    // SAFETY: Mock handlers only serialize JSON object payloads in these handler tests.
+    getJson: () => jsonBody as JsonObject,
     getHeaders: () => headers,
     isEnded: () => ended,
   };
@@ -45,6 +47,7 @@ function createMockRes() {
 test('GET /api/health returns 200 OK without leaking API secrets', () => {
   const prevGem = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'super-secret-value-should-never-appear';
+
   try {
     const req: ApiRequest = { method: 'GET', headers: {} };
     const mock = createMockRes();
@@ -71,10 +74,12 @@ test('GET /api/health returns 200 OK without leaking API secrets', () => {
 
 test('OPTIONS preflight returns 204 with CORS headers', async () => {
   const handler = createChatHandler();
+
   const req: ApiRequest = {
     method: 'OPTIONS',
     headers: { origin: 'http://localhost:3000' },
   };
+
   const mock = createMockRes();
   await handler(req, mock.res);
 
@@ -175,7 +180,9 @@ test('POST /api/ai/critique validates numeric fields and returns 3 critiques', a
     okMock.res,
   );
   assert.equal(okMock.getStatus(), 200);
-  assert.equal((okMock.getJson().critiques as string[]).length, 3);
+  const critiques = okMock.getJson().critiques;
+  assert.ok(Array.isArray(critiques));
+  assert.equal(critiques.length, 3);
 });
 
 test('GET /api/config returns Supabase client status without leaking service or AI secrets', () => {
@@ -214,10 +221,13 @@ test('GET /api/config returns Supabase client status without leaking service or 
   } finally {
     if (prevUrl === undefined) delete process.env.SUPABASE_URL;
     else process.env.SUPABASE_URL = prevUrl;
+
     if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
     else process.env.SUPABASE_ANON_KEY = prevAnon;
+
     if (prevService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
+
     if (prevGem === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevGem;
   }
@@ -230,6 +240,7 @@ test('all relative imports inside api/**/*.ts include explicit .js ESM extension
   function walk(dir: string) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const fullPath = path.join(dir, entry.name);
+
       if (entry.isDirectory()) {
         walk(fullPath);
       } else if (entry.name.endsWith('.ts')) {
@@ -247,8 +258,10 @@ test('all relative imports inside api/**/*.ts include explicit .js ESM extension
   for (const file of tsFiles) {
     const src = fs.readFileSync(file, 'utf8');
     let match: RegExpExecArray | null;
+
     while ((match = relativeImportRe.exec(src)) !== null) {
       const spec = match[1];
+
       if (!spec.endsWith('.js') && !spec.endsWith('.json')) {
         missingExt.push(`${path.relative(process.cwd(), file)} -> ${spec}`);
       }

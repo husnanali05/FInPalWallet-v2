@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { routeChat, routeCritique, routeReceipt } from '../../api/_lib/aiRouter';
+import type { ApiJsonPayload } from '../../api/_lib/types';
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: ApiJsonPayload, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
@@ -13,6 +14,7 @@ test('routeChat uses Tier 1 Gemini when healthy', async () => {
   const mockFetch: typeof fetch = async (input) => {
     const url = String(input);
     assert.ok(url.includes('generativelanguage.googleapis.com'));
+
     return jsonResponse({
       candidates: [
         {
@@ -54,9 +56,11 @@ test('routeChat uses Tier 1 Gemini when healthy', async () => {
 test('routeChat falls back from Gemini 429 to Tier 2 Groq', async () => {
   const mockFetch: typeof fetch = async (input) => {
     const url = String(input);
+
     if (url.includes('generativelanguage.googleapis.com')) {
       return jsonResponse({ error: 'rate limit' }, 429);
     }
+
     if (url.includes('api.groq.com')) {
       return jsonResponse({
         choices: [
@@ -76,6 +80,7 @@ test('routeChat falls back from Gemini 429 to Tier 2 Groq', async () => {
         ],
       });
     }
+
     throw new Error(`Unexpected URL: ${url}`);
   };
 
@@ -98,12 +103,15 @@ test('routeChat falls back from Gemini 429 to Tier 2 Groq', async () => {
 test('routeChat falls back from Gemini 500 + Groq 429 to Tier 3 OpenRouter', async () => {
   const mockFetch: typeof fetch = async (input) => {
     const url = String(input);
+
     if (url.includes('generativelanguage.googleapis.com')) {
       return jsonResponse({ error: 'server error' }, 500);
     }
+
     if (url.includes('api.groq.com')) {
       return jsonResponse({ error: 'rate limit' }, 429);
     }
+
     if (url.includes('openrouter.ai')) {
       return jsonResponse({
         choices: [
@@ -123,6 +131,7 @@ test('routeChat falls back from Gemini 500 + Groq 429 to Tier 3 OpenRouter', asy
         ],
       });
     }
+
     throw new Error(`Unexpected URL: ${url}`);
   };
 
@@ -166,6 +175,7 @@ test('routeReceipt and routeCritique fall back to Tier 4 when no keys are config
     { imageDataUrl: 'data:image/png;base64,AAAA', today: '2026-12-05' },
     { env: {} },
   );
+
   assert.equal(receipt.amount, 0);
   assert.equal(receipt.description, 'Scan Struk / Receipt');
   assert.equal(receipt.meta?.provider, 'local-fallback');
@@ -182,6 +192,7 @@ test('routeReceipt and routeCritique fall back to Tier 4 when no keys are config
     },
     { env: {} },
   );
+
   assert.equal(critique.critiques.length, 3);
   assert.equal(critique.meta?.provider, 'local-fallback');
   assert.equal(critique.meta?.tier, 4);
@@ -189,8 +200,10 @@ test('routeReceipt and routeCritique fall back to Tier 4 when no keys are config
 
 test('routeChat prioritizes valid BYOK key before server tiers', async () => {
   let calledUrl = '';
+
   const mockFetch: typeof fetch = async (input) => {
     calledUrl = String(input);
+
     return jsonResponse({
       choices: [
         {

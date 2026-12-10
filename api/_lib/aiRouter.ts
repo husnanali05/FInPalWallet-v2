@@ -146,6 +146,7 @@ export async function routeChat(
 
   for (let i = 0; i < chain.length; i++) {
     const target = chain[i];
+
     try {
       const rawText = await invokeTier(target, {
         systemPrompt,
@@ -155,6 +156,7 @@ export async function routeChat(
       });
 
       const parsed = extractJsonObject(rawText);
+
       if (!parsed) {
         attempts.push({
           provider: target.isByok ? `${target.provider}-byok` : target.provider,
@@ -166,6 +168,7 @@ export async function routeChat(
       }
 
       const normalized = normalizeTransactionResponse(parsed, today, false);
+
       return {
         ...normalized,
         meta: {
@@ -190,6 +193,7 @@ export async function routeChat(
 
   // Tier 4: Deterministic Offline / Zero-Quota Regex Fallback
   const fallback = parseLocalChatFallback(req.message, today, language);
+
   return {
     ...fallback,
     meta: {
@@ -220,6 +224,7 @@ export async function routeReceipt(
 
   for (let i = 0; i < chain.length; i++) {
     const target = chain[i];
+
     try {
       const rawText = await invokeTier(target, {
         systemPrompt: prompt,
@@ -229,6 +234,7 @@ export async function routeReceipt(
       });
 
       const parsed = extractJsonObject(rawText);
+
       if (!parsed) {
         attempts.push({
           provider: target.isByok ? `${target.provider}-byok` : target.provider,
@@ -240,6 +246,7 @@ export async function routeReceipt(
       }
 
       const normalized = normalizeTransactionResponse(parsed, today, true);
+
       return {
         ...normalized,
         meta: {
@@ -263,6 +270,7 @@ export async function routeReceipt(
   }
 
   const fallback = buildLocalReceiptFallback(today, language);
+
   return {
     ...fallback,
     meta: {
@@ -290,6 +298,7 @@ export async function routeCritique(
 
   for (let i = 0; i < chain.length; i++) {
     const target = chain[i];
+
     try {
       const rawText = await invokeTier(target, {
         systemPrompt,
@@ -299,6 +308,7 @@ export async function routeCritique(
 
       const parsed = extractJsonObject(rawText);
       const list = parsed?.critiques;
+
       if (!Array.isArray(list) || list.length === 0) {
         attempts.push({
           provider: target.isByok ? `${target.provider}-byok` : target.provider,

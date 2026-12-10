@@ -5,13 +5,15 @@ import {
   sanitizeCurrency,
   sanitizeLanguage,
 } from '../_lib/httpHelpers.js';
+import { isFiniteNumber, readTrimmedString } from '../_lib/typeGuards.js';
 import type { RateLimiter } from '../_lib/rateLimiter.js';
-import type { ApiRequest, ApiResponse } from '../_lib/types.js';
+import type { ApiRequest, ApiResponse, BoundaryValue } from '../_lib/types.js';
 
-function toFiniteNonNegative(val: unknown): number | null {
-  if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+function toFiniteNonNegative(val: BoundaryValue): number | null {
+  if (isFiniteNumber(val) && val >= 0) {
     return val;
   }
+
   return null;
 }
 
@@ -20,12 +22,11 @@ export function createCritiqueHandler(
 ) {
   return async function critiqueHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     const body = guardAiPostRequest(req, res, deps.limiter);
+
     if (!body) return;
 
-    const topCategory =
-      typeof body.topCategory === 'string' && body.topCategory.trim()
-        ? body.topCategory.trim().slice(0, 60)
-        : 'None';
+    const topCategory = readTrimmedString(body.topCategory, 60) || 'None';
+
     const topCategoryAmount = toFiniteNonNegative(body.topCategoryAmount) ?? 0;
     const totalExpenses = toFiniteNonNegative(body.totalExpenses);
     const totalSavings = toFiniteNonNegative(body.totalSavings);
@@ -34,6 +35,7 @@ export function createCritiqueHandler(
 
     if (totalExpenses === null || totalSavings === null) {
       res.status(400).json({ error: 'Fields "totalExpenses" and "totalSavings" must be non-negative numbers.' });
+
       return;
     }
 

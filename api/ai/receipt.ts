@@ -7,6 +7,7 @@ import {
   sanitizeToday,
   validateImageDataUrl,
 } from '../_lib/httpHelpers.js';
+import { readTrimmedString } from '../_lib/typeGuards.js';
 import type { RateLimiter } from '../_lib/rateLimiter.js';
 import type { ApiRequest, ApiResponse } from '../_lib/types.js';
 
@@ -15,15 +16,18 @@ export function createReceiptHandler(
 ) {
   return async function receiptHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     const body = guardAiPostRequest(req, res, deps.limiter);
+
     if (!body) return;
 
     const imgCheck = validateImageDataUrl(body.imageDataUrl);
+
     if (!imgCheck.ok) {
       res.status(400).json({ error: imgCheck.error });
+
       return;
     }
 
-    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
+    const message = readTrimmedString(body.message, 500);
 
     try {
       const result = await routeReceipt(

@@ -1,6 +1,9 @@
+import { isFiniteNumber, isJsonObject, isStringValue, parseJsonObjectText, readTrimmedString } from './typeGuards.js';
 import type {
+  BoundaryValue,
   CritiqueRequest,
   ExtractedTransactionItem,
+  JsonObject,
   TransactionExtractionResult,
 } from './types.js';
 
@@ -22,15 +25,19 @@ export const VALID_CATEGORIES = [
  * Handles Indonesian thousands separators ("Rp 75.000", "1.500.000", "75.000,50"),
  * US decimals ("75000.50"), and shorthand ("75k", "30rb", "1.5jt", "1,5 juta").
  */
-export function parseRupiahAmount(raw: unknown): number {
-  if (typeof raw === 'number') {
-    if (!Number.isFinite(raw) || raw <= 0) return 0;
+export function parseRupiahAmount(raw: BoundaryValue): number {
+  if (isFiniteNumber(raw)) {
+    if (raw <= 0) return 0;
+
     return Math.round(raw * 100) / 100;
   }
-  if (typeof raw !== 'string') return 0;
+
+  if (!isStringValue(raw)) return 0;
 
   let text = raw.trim().toLowerCase();
+
   if (!text) return 0;
+
   if (text.startsWith('-')) return 0;
 
   // Strip currency prefixes/words and spaces
@@ -38,6 +45,7 @@ export function parseRupiahAmount(raw: unknown): number {
 
   // Detect shorthand multiplier
   let multiplier = 1;
+
   if (/(juta|jt)\b/.test(text)) {
     multiplier = 1_000_000;
     text = text.replace(/(juta|jt)/g, '').trim();
@@ -48,6 +56,7 @@ export function parseRupiahAmount(raw: unknown): number {
 
   // Keep only digits, dots, commas
   const cleaned = text.replace(/[^0-9.,]/g, '');
+
   if (!cleaned) return 0;
 
   let numericValue = 0;
@@ -67,6 +76,7 @@ export function parseRupiahAmount(raw: unknown): number {
   } else if (cleaned.includes(',') && !cleaned.includes('.')) {
     // Single comma: "75000,50" or "1,5"
     const parts = cleaned.split(',');
+
     if (parts.length === 2 && parts[1].length === 3 && parts[0].length <= 3) {
       numericValue = Number.parseFloat(parts.join(''));
     } else {
@@ -78,6 +88,7 @@ export function parseRupiahAmount(raw: unknown): number {
   } else {
     // Plain number or single decimal like "25000.0" or "75.000"
     const parts = cleaned.split('.');
+
     if (parts.length === 2 && parts[1].length === 3 && parts[0].length >= 1 && parts[0].length <= 3) {
       // "75.000" -> thousands separator
       numericValue = Number.parseFloat(parts.join(''));
@@ -87,14 +98,15 @@ export function parseRupiahAmount(raw: unknown): number {
   }
 
   if (!Number.isFinite(numericValue) || numericValue <= 0) return 0;
+
   return Math.round(numericValue * multiplier);
 }
 
 /**
  * Extracts the first valid JSON object from an LLM text output (handles code fences & noisy prose).
  */
-export function extractJsonObject(rawText: string): Record<string, unknown> | null {
-  if (!rawText || typeof rawText !== 'string') return null;
+export function extractJsonObject(rawText: string): JsonObject | null {
+  if (!rawText) return null;
 
   const stripped = rawText
     .replace(/```json\s*/gi, '')
@@ -103,51 +115,47 @@ export function extractJsonObject(rawText: string): Record<string, unknown> | nu
 
   const start = stripped.indexOf('{');
   const end = stripped.lastIndexOf('}');
+
   if (start === -1 || end === -1 || end <= start) return null;
 
-  try {
-    const parsed = JSON.parse(stripped.slice(start, end + 1));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return parseJsonObjectText(stripped.slice(start, end + 1));
 }
 
-export function normalizeCategory(raw: unknown): string {
-  if (typeof raw !== 'string') return 'Others';
-  const trimmed = raw.trim().toLowerCase();
+export function normalizeCategory(raw: BoundaryValue): string {
+  const trimmed = readTrimmedString(raw).toLowerCase();
+
+  if (!trimmed) return 'Others';
+
   const match = VALID_CATEGORIES.find((c) => c.toLowerCase() === trimmed);
+
   return match || 'Others';
 }
 
-function normalizeDate(raw: unknown, fallbackToday: string): string {
-  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
-    return raw.trim();
+function normalizeDate(raw: BoundaryValue, fallbackToday: string): string {
+  const text = readTrimmedString(raw);
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return text;
   }
+
   return fallbackToday;
 }
 
 function normalizeTransactionItem(
-  rawItem: Record<string, unknown>,
+  rawItem: JsonObject,
   fallbackToday: string,
   hasImage: boolean,
 ): ExtractedTransactionItem {
   const amount = parseRupiahAmount(rawItem.amount);
   const category = normalizeCategory(rawItem.category);
-  const rawType = typeof rawItem.type === 'string' ? rawItem.type.trim().toLowerCase() : 'expense';
+  const rawType = readTrimmedString(rawItem.type).toLowerCase() || 'expense';
   const type: 'expense' | 'income' = rawType === 'income' || category === 'Income' ? 'income' : 'expense';
+  const rawDesc = readTrimmedString(rawItem.description);
+
   const description =
-    typeof rawItem.description === 'string' && rawItem.description.trim()
-      ? rawItem.description.trim()
-      : hasImage
-        ? 'Scan Struk / Receipt'
-        : amount > 0
-          ? category
-          : 'Chat';
-  const slangExplanation = typeof rawItem.slangExplanation === 'string' ? rawItem.slangExplanation.trim() : '';
+    rawDesc || (hasImage ? 'Scan Struk / Receipt' : amount > 0 ? category : 'Chat');
+
+  const slangExplanation = readTrimmedString(rawItem.slangExplanation);
 
   return {
     date: normalizeDate(rawItem.date, fallbackToday),
@@ -160,7 +168,7 @@ function normalizeTransactionItem(
 }
 
 export function normalizeTransactionResponse(
-  rawObj: Record<string, unknown>,
+  rawObj: JsonObject,
   fallbackToday: string,
   hasImage = false,
 ): TransactionExtractionResult {
@@ -168,12 +176,9 @@ export function normalizeTransactionResponse(
 
   if (Array.isArray(rawObj.transactions)) {
     for (const entry of rawObj.transactions) {
-      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-        const normalized = normalizeTransactionItem(
-          entry as Record<string, unknown>,
-          fallbackToday,
-          hasImage,
-        );
+      if (isJsonObject(entry)) {
+        const normalized = normalizeTransactionItem(entry, fallbackToday, hasImage);
+
         if (normalized.amount > 0) {
           items.push(normalized);
         }
@@ -181,6 +186,7 @@ export function normalizeTransactionResponse(
     }
   } else if (rawObj.amount !== undefined || rawObj.description !== undefined) {
     const single = normalizeTransactionItem(rawObj, fallbackToday, hasImage);
+
     if (single.amount > 0) {
       items.push(single);
     }
@@ -191,13 +197,9 @@ export function normalizeTransactionResponse(
       date: normalizeDate(rawObj.date, fallbackToday),
       category: normalizeCategory(rawObj.category),
       amount: 0,
-      description:
-        typeof rawObj.description === 'string' && rawObj.description.trim()
-          ? rawObj.description.trim()
-          : 'Scan Struk / Receipt',
+      description: readTrimmedString(rawObj.description) || 'Scan Struk / Receipt',
       type: 'expense',
-      slangExplanation:
-        typeof rawObj.slangExplanation === 'string' ? rawObj.slangExplanation.trim() : '',
+      slangExplanation: readTrimmedString(rawObj.slangExplanation),
     });
   }
 
@@ -207,11 +209,11 @@ export function normalizeTransactionResponse(
     amount: 0,
     description: 'Chat',
     type: 'expense',
-    slangExplanation:
-      typeof rawObj.slangExplanation === 'string' ? rawObj.slangExplanation.trim() : '',
+    slangExplanation: readTrimmedString(rawObj.slangExplanation),
   };
 
-  let reply = typeof rawObj.reply === 'string' ? rawObj.reply.trim() : '';
+  let reply = readTrimmedString(rawObj.reply);
+
   if (!reply) {
     if (items.length >= 2) {
       reply = `Sip! ${items.length} transaksi sekaligus udah siap dicatat! Cek & klik Confirm All di bawah ya ✨`;
@@ -253,16 +255,20 @@ function parseSingleClauseOffline(
   const lower = clause.toLowerCase();
   const amountMatches = clause.match(/(?:rp\.?\s*)?\d+(?:[.,]\d+)*(?:\s*(?:k|rb|ribu|jt|juta))?/gi) || [];
   let amount = 0;
+
   for (const token of amountMatches) {
     const parsed = parseRupiahAmount(token);
+
     if (parsed > 0) {
       amount = parsed;
       break;
     }
   }
+
   if (amount <= 0) return null;
 
   let category = 'Others';
+
   for (const entry of CATEGORY_KEYWORDS) {
     if (entry.words.some((w) => lower.includes(w))) {
       category = entry.category;
@@ -272,6 +278,7 @@ function parseSingleClauseOffline(
 
   const isIncome = category === 'Income' || INCOME_KEYWORDS.some((w) => lower.includes(w));
   const type: 'expense' | 'income' = isIncome ? 'income' : 'expense';
+
   if (type === 'income' && category === 'Others') {
     category = 'Income';
   }
@@ -304,19 +311,23 @@ export function parseLocalChatFallback(
   language = 'id',
 ): TransactionExtractionResult {
   const isEn = language === 'en';
+
   const clauses = message
     .split(/\s*(?:,\s+|\s+(?:sama|dan|terus|lalu|trus|plus|and)\s+|\s*\+\s*|;\s*|\n+)/i)
     .map((c) => c.trim())
     .filter(Boolean);
 
   const items: ExtractedTransactionItem[] = [];
+
   for (const clause of clauses) {
     const parsed = parseSingleClauseOffline(clause, today, isEn);
+
     if (parsed) items.push(parsed);
   }
 
   if (items.length === 0) {
     const whole = parseSingleClauseOffline(message, today, isEn);
+
     if (whole) items.push(whole);
   }
 
@@ -339,6 +350,7 @@ export function parseLocalChatFallback(
 
   if (items.length >= 2) {
     const primary = items[0];
+
     return {
       ...primary,
       transactions: items,
@@ -349,6 +361,7 @@ export function parseLocalChatFallback(
   }
 
   const single = items[0];
+
   return {
     ...single,
     transactions: [single],
@@ -360,6 +373,7 @@ export function parseLocalChatFallback(
 
 export function buildLocalReceiptFallback(today: string, language = 'id'): TransactionExtractionResult {
   const isEn = language === 'en';
+
   const item: ExtractedTransactionItem = {
     date: today,
     category: 'Others',
@@ -370,6 +384,7 @@ export function buildLocalReceiptFallback(today: string, language = 'id'): Trans
       ? 'AI vision quota busy — tap Edit to fill in the receipt total manually.'
       : 'AI vision sedang sibuk — klik Edit untuk isi nominal struk secara manual ya!',
   };
+
   return {
     ...item,
     transactions: [item],

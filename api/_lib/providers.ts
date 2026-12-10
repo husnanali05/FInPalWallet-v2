@@ -1,4 +1,4 @@
-import type { ChatHistoryItem } from './types.js';
+import type { ChatHistoryItem, GeminiContent, GeminiPart, OpenAiMessage } from './types.js';
 
 export type FetchLike = typeof fetch;
 
@@ -27,7 +27,9 @@ export interface ProviderCallOptions {
 
 function parseBase64DataUrl(dataUrl: string): { mimeType: string; data: string } | null {
   const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i.exec(dataUrl.trim());
+
   if (!match) return null;
+
   return {
     mimeType: match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase(),
     data: match[2],
@@ -43,6 +45,7 @@ async function fetchWithTimeout(
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   try {
     return await fetchImpl(url, { ...init, signal: controller.signal });
   } catch (err) {
@@ -64,7 +67,7 @@ export async function callGeminiProvider(opts: ProviderCallOptions): Promise<str
   const fetchImpl = opts.fetchImpl ?? fetch;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.model)}:generateContent?key=${encodeURIComponent(opts.apiKey)}`;
 
-  const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = [];
+  const contents: GeminiContent[] = [];
 
   for (const h of opts.history || []) {
     contents.push({
@@ -73,9 +76,11 @@ export async function callGeminiProvider(opts: ProviderCallOptions): Promise<str
     });
   }
 
-  const userParts: Array<Record<string, unknown>> = [{ text: opts.userText }];
+  const userParts: GeminiPart[] = [{ text: opts.userText }];
+
   if (opts.imageDataUrl) {
     const parsedImg = parseBase64DataUrl(opts.imageDataUrl);
+
     if (parsedImg) {
       userParts.unshift({
         inlineData: {
@@ -85,6 +90,7 @@ export async function callGeminiProvider(opts: ProviderCallOptions): Promise<str
       });
     }
   }
+
   contents.push({ role: 'user', parts: userParts });
 
   const body = {
@@ -116,13 +122,17 @@ export async function callGeminiProvider(opts: ProviderCallOptions): Promise<str
     throw new ProviderError(res.status, 'gemini', errText.slice(0, 200) || `HTTP ${res.status}`);
   }
 
+  // SAFETY: HTTP 2xx Gemini API JSON matches GenerateContentResponse schema; fields checked via optional chaining.
   const data = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
+
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
   if (!text.trim()) {
     throw new ProviderError(502, 'gemini', 'Empty response from Gemini');
   }
+
   return text;
 }
 
@@ -131,7 +141,8 @@ export async function callGeminiProvider(opts: ProviderCallOptions): Promise<str
  */
 export async function callGroqProvider(opts: ProviderCallOptions): Promise<string> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const messages: Array<{ role: string; content: unknown }> = [
+
+  const messages: OpenAiMessage[] = [
     { role: 'system', content: opts.systemPrompt },
     ...(opts.history || []).map((h) => ({ role: h.role, content: h.content })),
   ];
@@ -173,13 +184,17 @@ export async function callGroqProvider(opts: ProviderCallOptions): Promise<strin
     throw new ProviderError(res.status, 'groq', errText.slice(0, 200) || `HTTP ${res.status}`);
   }
 
+  // SAFETY: HTTP 2xx OpenAI-compatible API JSON matches ChatCompletion schema; fields checked via optional chaining.
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
+
   const text = data.choices?.[0]?.message?.content || '';
+
   if (!text.trim()) {
     throw new ProviderError(502, 'groq', 'Empty response from Groq');
   }
+
   return text;
 }
 
@@ -188,7 +203,8 @@ export async function callGroqProvider(opts: ProviderCallOptions): Promise<strin
  */
 export async function callOpenRouterProvider(opts: ProviderCallOptions): Promise<string> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const messages: Array<{ role: string; content: unknown }> = [
+
+  const messages: OpenAiMessage[] = [
     { role: 'system', content: opts.systemPrompt },
     ...(opts.history || []).map((h) => ({ role: h.role, content: h.content })),
   ];
@@ -232,12 +248,16 @@ export async function callOpenRouterProvider(opts: ProviderCallOptions): Promise
     throw new ProviderError(res.status, 'openrouter', errText.slice(0, 200) || `HTTP ${res.status}`);
   }
 
+  // SAFETY: HTTP 2xx OpenAI-compatible API JSON matches ChatCompletion schema; fields checked via optional chaining.
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
+
   const text = data.choices?.[0]?.message?.content || '';
+
   if (!text.trim()) {
     throw new ProviderError(502, 'openrouter', 'Empty response from OpenRouter');
   }
+
   return text;
 }

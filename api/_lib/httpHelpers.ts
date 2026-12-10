@@ -1,6 +1,7 @@
 import type { RateLimiter } from './rateLimiter.js';
 import { defaultAiRateLimiter } from './rateLimiter.js';
-import type { ApiRequest, ApiResponse, ByokConfig, ChatHistoryItem } from './types.js';
+import { isJsonObject, isStringValue, parseJsonObjectText, readTrimmedString } from './typeGuards.js';
+import type { ApiRequest, ApiResponse, BoundaryValue, ByokConfig, ChatHistoryItem, JsonObject } from './types.js';
 
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_HISTORY_ITEMS = 8;
@@ -9,24 +10,32 @@ const IMAGE_DATA_URI_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=
 
 function readHeader(req: ApiRequest, name: string): string {
   const val = req.headers[name.toLowerCase()] ?? req.headers[name];
+
   if (Array.isArray(val)) return val[0] || '';
+
   return val || '';
 }
 
 export function getClientIp(req: ApiRequest): string {
   const forwarded = readHeader(req, 'x-forwarded-for');
+
   if (forwarded) {
     return forwarded.split(',')[0].trim() || 'unknown';
   }
+
   const realIp = readHeader(req, 'x-real-ip');
+
   if (realIp) return realIp.trim();
+
   return req.socket?.remoteAddress || 'unknown';
 }
 
 function resolveAllowedOrigin(origin: string): string | null {
   const rawList = (process.env.ALLOWED_ORIGINS || '').trim();
+
   if (!rawList) {
     if (!origin) return null;
+
     if (
       origin.startsWith('http://localhost:') ||
       origin.startsWith('http://127.0.0.1:') ||
@@ -34,6 +43,7 @@ function resolveAllowedOrigin(origin: string): string | null {
     ) {
       return origin;
     }
+
     return null;
   }
 
@@ -41,7 +51,9 @@ function resolveAllowedOrigin(origin: string): string | null {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
   if (allowed.includes('*')) return origin || '*';
+
   return allowed.includes(origin) ? origin : null;
 }
 
@@ -57,105 +69,132 @@ export function applyCorsAndSecurityHeaders(req: ApiRequest, res: ApiResponse): 
 
   const origin = readHeader(req, 'origin');
   const allowedOrigin = resolveAllowedOrigin(origin);
+
   if (allowedOrigin) {
     res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
   }
+
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') {
     res.status(204).end();
+
     return true;
   }
+
   return false;
 }
 
-export function parseRequestBody(req: ApiRequest): Record<string, unknown> {
-  if (!req.body) return {};
-  if (typeof req.body === 'string') {
-    try {
-      const parsed = JSON.parse(req.body);
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
-    } catch {
-      return {};
-    }
+export function parseRequestBody(req: ApiRequest): JsonObject {
+  const rawBody = req.body;
+
+  if (!rawBody) return {};
+
+  if (isStringValue(rawBody)) {
+    return parseJsonObjectText(rawBody) ?? {};
   }
-  if (typeof req.body === 'object' && !Array.isArray(req.body)) {
-    return req.body as Record<string, unknown>;
+
+  if (isJsonObject(rawBody)) {
+    return rawBody;
   }
+
   return {};
 }
 
-export function sanitizeToday(raw: unknown): string {
-  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
-    return raw.trim();
+export function sanitizeToday(raw: BoundaryValue): string {
+  const text = readTrimmedString(raw);
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return text;
   }
+
   return new Date().toISOString().slice(0, 10);
 }
 
-export function sanitizeLanguage(raw: unknown): string {
+export function sanitizeLanguage(raw: BoundaryValue): string {
   return raw === 'en' ? 'en' : 'id';
 }
 
-export function sanitizeCurrency(raw: unknown): string {
+export function sanitizeCurrency(raw: BoundaryValue): string {
   return raw === 'USD' ? 'USD' : 'IDR';
 }
 
-export function sanitizeHistory(raw: unknown): ChatHistoryItem[] {
+export function sanitizeHistory(raw: BoundaryValue): ChatHistoryItem[] {
   if (!Array.isArray(raw)) return [];
+
   const items: ChatHistoryItem[] = [];
+
   for (const entry of raw.slice(-MAX_HISTORY_ITEMS)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const obj = entry as Record<string, unknown>;
-    const role = obj.role === 'assistant' ? 'assistant' : obj.role === 'user' ? 'user' : null;
-    const content = typeof obj.content === 'string' ? obj.content.trim().slice(0, 500) : '';
+    if (!isJsonObject(entry)) continue;
+
+    const role = entry.role === 'assistant' ? 'assistant' : entry.role === 'user' ? 'user' : null;
+    const content = readTrimmedString(entry.content, 500);
+
     if (role && content) {
       items.push({ role, content });
     }
   }
+
   return items;
 }
 
-export function validateChatMessage(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
-  if (typeof raw !== 'string') {
+export function validateChatMessage(
+  raw: BoundaryValue,
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (!isStringValue(raw)) {
     return { ok: false, error: 'Field "message" must be a string.' };
   }
+
   const trimmed = raw.trim();
+
   if (!trimmed) {
     return { ok: false, error: 'Field "message" cannot be empty.' };
   }
+
   if (trimmed.length > MAX_MESSAGE_CHARS) {
     return { ok: false, error: `Field "message" exceeds ${MAX_MESSAGE_CHARS} characters.` };
   }
+
   return { ok: true, value: trimmed };
 }
 
-export function validateImageDataUrl(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
-  if (typeof raw !== 'string' || !raw.trim()) {
+export function validateImageDataUrl(
+  raw: BoundaryValue,
+): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = readTrimmedString(raw);
+
+  if (!trimmed) {
     return { ok: false, error: 'Field "imageDataUrl" is required.' };
   }
-  const trimmed = raw.trim();
+
   if (Buffer.byteLength(trimmed, 'utf8') > MAX_IMAGE_DATA_URL_BYTES) {
     return { ok: false, error: 'Receipt image exceeds 4MB limit. Please upload a smaller or compressed photo.' };
   }
+
   if (!IMAGE_DATA_URI_RE.test(trimmed)) {
     return { ok: false, error: 'Invalid "imageDataUrl" format. Expected base64 jpeg/png/webp data URI.' };
   }
+
   return { ok: true, value: trimmed };
 }
 
-export function sanitizeByok(raw: unknown): ByokConfig | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const obj = raw as Record<string, unknown>;
-  const provider = obj.provider;
-  const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : '';
+export function sanitizeByok(raw: BoundaryValue): ByokConfig | undefined {
+  if (!isJsonObject(raw)) return undefined;
+
+  const provider = raw.provider;
+  const apiKey = readTrimmedString(raw.apiKey);
+
   if ((provider === 'gemini' || provider === 'groq' || provider === 'openrouter') && apiKey.length >= 10) {
+    const modelText = readTrimmedString(raw.model, 120);
+
     return {
       provider,
       apiKey,
-      model: typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : undefined,
+      model: modelText || undefined,
     };
   }
+
   return undefined;
 }
 
@@ -168,13 +207,14 @@ export function guardAiPostRequest(
   req: ApiRequest,
   res: ApiResponse,
   limiter: RateLimiter = defaultAiRateLimiter,
-): Record<string, unknown> | null {
+): JsonObject | null {
   if (applyCorsAndSecurityHeaders(req, res)) {
     return null;
   }
 
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed. Use POST.' });
+
     return null;
   }
 
@@ -187,6 +227,7 @@ export function guardAiPostRequest(
     res.status(429).json({
       error: `Too many requests. Please wait ${limit.resetAfterSec}s before trying again.`,
     });
+
     return null;
   }
 

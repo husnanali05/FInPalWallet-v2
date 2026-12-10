@@ -1,9 +1,10 @@
-import type { CritiqueRequest } from './types.js';
+import type { CritiquePromptPair, CritiqueRequest } from './types.js';
 
 function resolveToneInstruction(language: string): string {
   if (language === 'en') {
     return 'friendly, witty, encouraging Gen-Z personal finance tone in natural English';
   }
+
   return 'friendly, witty, encouraging Indonesian Gen-Z Indoglish tone (natural mix of Bahasa Indonesia and casual English)';
 }
 
@@ -80,7 +81,7 @@ ONLY RESPOND WITH THE JSON OBJECT:`;
 /**
  * Builds server-side prompt for generating 3 friendly financial insights.
  */
-export function buildCritiquePrompt(payload: CritiqueRequest): { systemPrompt: string; userPrompt: string } {
+export function buildCritiquePrompt(payload: CritiqueRequest): CritiquePromptPair {
   const tone = resolveToneInstruction(payload.language || 'id');
   const currency = payload.currency || 'IDR';
 

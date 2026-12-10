@@ -25,8 +25,10 @@ export function createRateLimiter(config?: Partial<RateLimitConfig>): RateLimite
   function pruneStale(nowMs: number): void {
     if (hits.size < 500) return;
     const cutoff = nowMs - windowMs;
+
     for (const [k, timestamps] of hits.entries()) {
       const fresh = timestamps.filter((ts) => ts > cutoff);
+
       if (fresh.length === 0) {
         hits.delete(k);
       } else {
@@ -45,6 +47,7 @@ export function createRateLimiter(config?: Partial<RateLimitConfig>): RateLimite
         hits.set(key, existing);
         const oldest = existing[0] ?? nowMs;
         const resetAfterSec = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1000));
+
         return {
           allowed: false,
           remaining: 0,

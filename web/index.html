@@ -6,9 +6,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0D0E15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F4F6F9" media="(prefers-color-scheme: light)">
   <meta name="description" content="FinPal Wallet — AI-powered Gen Z personal finance tracker. Track expenses, chat with your AI finance companion, and level up your money game.">
   <meta name="keywords" content="finance tracker, AI, Gen Z, personal finance, expense tracker, savings">
   <meta name="author" content="FinPal Wallet">
+
+  <!-- Performance preconnect for Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
   <!-- Open Graph / Social -->
   <meta property="og:title" content="FinPal Wallet">
@@ -27,8 +34,108 @@
 
   <title>FinPal Wallet</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    :root {
+      color-scheme: dark light;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #0d0e15;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    @media (prefers-color-scheme: light) {
+      html,
+      body {
+        background-color: #f4f6f9;
+        color: #0f172a;
+      }
+    }
+
+    @media (pointer: fine) {
+      html,
+      body {
+        overscroll-behavior: none;
+      }
+    }
+
+    #finpal-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background-color: inherit;
+      z-index: 9999;
+      transition: opacity 0.22s ease-out;
+    }
+
+    #finpal-splash.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .finpal-loader {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2.5px solid rgba(124, 58, 237, 0.25);
+      border-top-color: #7c3aed;
+      animation: finpal-spin 0.8s linear infinite;
+    }
+
+    .finpal-label {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      opacity: 0.78;
+    }
+
+    @keyframes finpal-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .finpal-loader {
+        animation: none;
+        border-color: #7c3aed;
+      }
+
+      #finpal-splash {
+        transition: none;
+      }
+    }
+  </style>
 </head>
 <body>
+  <div id="finpal-splash" role="status" aria-live="polite" aria-label="Memuat FinPal Wallet">
+    <div class="finpal-loader" aria-hidden="true"></div>
+    <div class="finpal-label">FinPal Wallet…</div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('finpal-splash');
+      if (!splash) return;
+      splash.classList.add('hidden');
+      window.setTimeout(function () {
+        if (splash.parentNode) splash.parentNode.removeChild(splash);
+      }, 250);
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

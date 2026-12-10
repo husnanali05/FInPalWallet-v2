@@ -176,39 +176,46 @@ class AnimatedPressCardState extends State<AnimatedPressCard>
   }
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _scale,
-      builder: (context, child) => Transform.scale(
-        scale: _scale.value,
-        child: child,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          splashColor: widget.colors.accent.withOpacity(0.08),
-          highlightColor: widget.colors.accent.withOpacity(0.04),
-          onTapDown: (_) => _ctrl.forward(),
-          onTapCancel: () => _ctrl.reverse(),
-          onTap: () {
-            _ctrl.reverse();
-            widget.onTap();
-          },
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(
-              color: widget.colors.card,
+    return Semantics(
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: AnimatedBuilder(
+          animation: _scale,
+          builder: (context, child) => Transform.scale(
+            scale: _scale.value,
+            child: child,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.10),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+              splashColor: widget.colors.accent.withValues(alpha: 0.08),
+              highlightColor: widget.colors.accent.withValues(alpha: 0.04),
+              onTapDown: (_) => _ctrl.forward(),
+              onTapCancel: () => _ctrl.reverse(),
+              onTap: () {
+                _ctrl.reverse();
+                widget.onTap();
+              },
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: widget.colors.card,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: widget.colors.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: widget.colors.isDark ? 0.16 : 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
-              ],
+                child: widget.child,
+              ),
             ),
-            child: widget.child,
           ),
         ),
       ),
@@ -253,38 +260,44 @@ class AnimatedPressButtonState extends State<AnimatedPressButton>
   }
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _scale,
-      builder: (context, child) => Transform.scale(
-        scale: _scale.value,
-        child: child,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          splashColor: Colors.white.withOpacity(0.15),
-          highlightColor: Colors.transparent,
-          onTapDown: (_) => _ctrl.forward(),
-          onTapCancel: () => _ctrl.reverse(),
-          onTap: () {
-            _ctrl.reverse();
-            widget.onTap();
-          },
-          child: Container(
-            decoration: BoxDecoration(
-              color: widget.color,
+    return Semantics(
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: AnimatedBuilder(
+          animation: _scale,
+          builder: (context, child) => Transform.scale(
+            scale: _scale.value,
+            child: child,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: widget.color.withOpacity(0.35),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
+              splashColor: Colors.white.withValues(alpha: 0.15),
+              highlightColor: Colors.transparent,
+              onTapDown: (_) => _ctrl.forward(),
+              onTapCancel: () => _ctrl.reverse(),
+              onTap: () {
+                _ctrl.reverse();
+                widget.onTap();
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: widget.color.withValues(alpha: 0.20),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
-              ],
+                child: Center(child: widget.child),
+              ),
             ),
-            child: Center(child: widget.child),
           ),
         ),
       ),
@@ -299,6 +312,7 @@ class GlassmorphicCard extends StatelessWidget {
   final Color? fillColor;
   final double blur;
   final EdgeInsetsGeometry padding;
+  final bool? isDark;
 
   const GlassmorphicCard({
     super.key,
@@ -308,15 +322,17 @@ class GlassmorphicCard extends StatelessWidget {
     this.fillColor,
     this.blur = 10.0,
     this.padding = const EdgeInsets.all(16.0),
+    this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
-    const colors = NectarTheme(true);
+    final resolvedDark = isDark ?? (Theme.of(context).brightness == Brightness.dark);
+    final colors = NectarTheme(resolvedDark);
     final finalBorderColor =
-        borderColor ?? colors.border.withValues(alpha: 0.4);
+        borderColor ?? colors.border.withValues(alpha: 0.65);
     final finalFillColor =
-        fillColor ?? colors.card.withValues(alpha: 0.85);
+        fillColor ?? colors.card.withValues(alpha: resolvedDark ? 0.85 : 0.90);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
@@ -341,12 +357,14 @@ class ShimmerLoading extends StatefulWidget {
   final double width;
   final double height;
   final double borderRadius;
+  final bool? isDark;
 
   const ShimmerLoading({
     super.key,
     required this.width,
     required this.height,
     this.borderRadius = 8.0,
+    this.isDark,
   });
 
   @override
@@ -378,7 +396,8 @@ class _ShimmerLoadingState extends State<ShimmerLoading>
 
   @override
   Widget build(BuildContext context) {
-    const colors = NectarTheme(true);
+    final resolvedDark = widget.isDark ?? (Theme.of(context).brightness == Brightness.dark);
+    final colors = NectarTheme(resolvedDark);
     return AnimatedBuilder(
       animation: _animation,
       builder: (context, child) {
@@ -393,7 +412,7 @@ class _ShimmerLoadingState extends State<ShimmerLoading>
               end: Alignment.bottomRight,
               colors: [
                 colors.card.withValues(alpha: 0.6),
-                colors.border.withValues(alpha: 0.4),
+                colors.border.withValues(alpha: 0.45),
                 colors.card.withValues(alpha: 0.6),
               ],
               stops: [

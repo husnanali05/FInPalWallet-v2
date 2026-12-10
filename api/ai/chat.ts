@@ -16,11 +16,14 @@ export function createChatHandler(
 ) {
   return async function chatHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
     const body = guardAiPostRequest(req, res, deps.limiter);
+
     if (!body) return;
 
     const msgCheck = validateChatMessage(body.message);
+
     if (!msgCheck.ok) {
       res.status(400).json({ error: msgCheck.error });
+
       return;
     }
 
