@@ -5,5 +5,5 @@
 - **Installed path:** `tools/oxlint/anti-slop/` (generic plugin entry: `./tools/oxlint/anti-slop/index.ts`)
 - **Oxlint & `@oxlint/plugins` version:** `1.97.0`
 - **Intentional deviations:**
-  - `anti-slop-effect` (`./tools/oxlint/anti-slop/effect/index.ts`) is not registered in `.oxlintrc.json` because `effect` is not a dependency of this repository.
+  - `anti-slop-effect` (`./tools/oxlint/anti-slop/effect/index.ts`) is not registered in `.oxlintrc.json` and the `effect/` directory was removed because `effect` is not a dependency of this repository.
   - Added `build/**`, `dist/**`, `node_modules/**`, and `.dart_tool/**` to `ignorePatterns` for Flutter + TypeScript monorepo hygiene.

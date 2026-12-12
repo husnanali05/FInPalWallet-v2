@@ -1,292 +1,143 @@
-# FinPal Wallet — System Architecture
+# FinPal Wallet v2 — System Architecture
 
-## Overview
+## 1. Architectural Goals & v1 → v2 Evolution
 
-FinPal Wallet is a full-stack AI-powered personal finance application consisting of:
-- A **Flutter Web** frontend (compiled to WASM/JS)
-- A **Node.js/TypeScript** backend API
-- One core **AI model**: Meta Llama 3.2 Vision (on-premise GKE GPU Node)
-- **Datadog** for full observability: RUM, APM, LLM Observability, and GPU monitoring
-- Deployed on **Google Kubernetes Engine (GKE)**
+FinPal Wallet v2 replaces the heavy paid infrastructure of v1 with a resilient, **Rp 0 / month** serverless architecture while preserving full functionality and expanding privacy, offline reliability, and automated testing.
+
+| Dimension | v1 (Legacy) | v2 (Current) |
+| :--- | :--- | :--- |
+| **Compute & Hosting** | Google Kubernetes Engine (GKE) pods + LoadBalancer | Vercel Edge Static SPA (`build/web`) + Serverless Functions (`api/*.ts`) |
+| **AI Inference** | Single-point-of-failure vLLM Llama 3.2 11B on 2× NVIDIA L4 GPUs | **4-Tier Resilient AI Router**: BYOK → Gemini → Groq → OpenRouter → Offline Regex |
+| **Observability** | Paid Datadog RUM, APM, LLM & GPU monitoring | Lightweight `/api/health` readiness checks + Vercel Function logs + CI quality gates |
+| **Data Storage** | Browser-only local state (`SharedPreferences`) | Guest-First `SharedPreferences` + Optional Supabase Auth & PostgreSQL RLS + `.json` Backup |
+| **AI Persona** | Slay Mode & Friendly Mode | Supportive, constructive Gen-Z financial companion (Slay Mode removed) |
+| **Code Quality** | Monolithic `main.dart`, minimal tests | Modular screens/utils, strict TS boundary guards + `anti-slop` Oxlint, **88 automated tests** |
 
 ---
 
-## System Architecture Diagram
+## 2. High-Level Component Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          USER (Browser / PWA)                               │
-│                    Flutter Web App (Dart → WASM/JS)                         │
-│               Datadog RUM SDK | Datadog Browser Logs SDK                    │
-└──────────────────────────┬──────────────────────────────────────────────────┘
-                           │ HTTP (Port 80)
-                           ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                  GKE — namespace: finpal                                     │
-│                                                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │  LoadBalancer Service (35.198.224.79:80)                            │   │
-│  └─────────────────────────┬───────────────────────────────────────────┘   │
-│                             │                                               │
-│  ┌──────────────────────────▼──────────────────────────────────────────┐   │
-│  │  finpal-app Pod ×2 replicas                                          │   │
-│  │                                                                      │   │
-│  │  ┌──────────────────────────────────────────────────────────────┐   │   │
-│  │  │  Node.js Express Server (:3000)                              │   │   │
-│  │  │                                                              │   │   │
-│  │  │  POST /api/llama/chat      → Llama Service (ClusterIP)      │   │   │
-│  │  │  GET  /*                   → Flutter web build/web/         │   │   │
-│  │  │                                                              │   │   │
-│  │  │  dd-trace: APM + LLM Observability spans                    │   │   │
-│  │  └──────────────────────────────────────────────────────────────┘   │   │
-│  └──────────────────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────────────┘
-              │                              
-              │ POST /v1/chat/completions    
-              ▼                              
-┌───────────────────────────┐   
-│  GKE — namespace: default │   
-│                           │   
-│  Llama 3.2 11B Vision Pod │   
-│  ─────────────────────── │   
-│  vLLM Server (:7080)      │   
-│  2× NVIDIA L4 GPU         │   
-│  58Gi RAM                 │   
-│  tensor-parallel-size=2   │   
-└───────────────────────────┘   
+```mermaid
+flowchart TB
+    subgraph Client["Client Tier (Browser / PWA — Flutter Web)"]
+        UI["Screens & Tab Chassis (lib/main.dart, lib/screens/*)"]
+        Compress["Receipt Auto-Compressor (~150KB / 1024px)"]
+        Vault["Local Vault + Salted SHA-256 PIN Lock"]
+        SyncClient["SupabaseSyncService (VaultSnapshot Merge)"]
+        UI --> Compress
+        UI --> Vault
+        UI --> SyncClient
+    end
 
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                  GKE — namespace: datadog                                    │
-│                                                                             │
-│  DatadogAgent DaemonSet (on every node)                                     │
-│  ─────────────────────────────────────────────────────────────────────────  │
-│  APM Trace Agent | Log Collection | GPU Metrics (DCGM/NVML) | Process Agent │
-│                                                                             │
-│  DatadogAgentProfile/gpu-nodes → affinity to GPU nodes                      │
-└──────────────────────────────────────────┬──────────────────────────────────┘
-                                           │ HTTPS → datadoghq.com
-                                           ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          Datadog Cloud Platform                              │
-│                                                                             │
-│  ┌────────────┐  ┌────────────┐  ┌─────────────────┐  ┌───────────────┐   │
-│  │    RUM     │  │    APM     │  │ LLM Observability│  │ GPU Monitoring│   │
-│  │            │  │            │  │                  │  │               │   │
-│  │ Session    │  │ Distributed│  │ llama-vision-chat│  │ NVIDIA L4     │   │
-│  │ Replay     │  │ Tracing    │  │                  │  │               │   │
-│  │ Core Web   │  │ Error      │  │ Token metrics    │  │ Utilization   │   │
-│  │ Vitals     │  │ Tracking   │  │ Latency p50/p95  │  │ Memory        │   │
-│  │ User       │  │ Service    │  │                  │  │ Temperature   │   │
-│  │ Journeys   │  │ Map        │  │                  │  │               │   │
-│  └────────────┘  └────────────┘  └─────────────────┘  └───────────────┘   │
-└─────────────────────────────────────────────────────────────────────────────┘
+    subgraph Edge["Vercel Platform (vercel.json)"]
+        Static["Static Asset Server (build/web/*)"]
+        Headers["Security Headers + Cache-Control: no-store on /api/*"]
+        ApiRuntime["Node.js 22 Serverless Runtime (api/*.ts)"]
+    end
+
+    subgraph AI["4-Tier Resilient AI Router (api/_lib/)"]
+        Chain["Cascading Failover Chain (aiRouter.ts)"]
+        T0["Tier 0: User BYOK Key"]
+        T1["Tier 1: Google Gemini (gemini-2.5-flash)"]
+        T2["Tier 2: Groq (qwen/qwen3.8-27b)"]
+        T3["Tier 3: OpenRouter (openrouter/free)"]
+        T4["Tier 4: Deterministic Offline Regex Parser"]
+        Chain --> T0 --> T1 --> T2 --> T3 --> T4
+    end
+
+    subgraph Data["Optional Cloud Persistence (Rp 0/mo)"]
+        SupaAuth["Supabase Auth (JWT)"]
+        SupaDB["Supabase PostgreSQL + RLS (supabase/schema.sql)"]
+    end
+
+    Client -->|"GET /*"| Static
+    Client -->|"POST /api/ai/* & GET /api/config"| Headers --> ApiRuntime
+    ApiRuntime --> Chain
+    SyncClient <-->|"HTTPS + User JWT (RLS Enforced)"| SupaAuth
+    SupaAuth <--> SupaDB
 ```
 
 ---
 
-## Component Breakdown
+## 3. Request Lifecycle — AI Chat & Receipt Failover
 
-### Frontend — Flutter Web
+```mermaid
+sequenceDiagram
+    actor User
+    participant App as Flutter Web App
+    participant Guard as HTTP Guard & Rate Limiter
+    participant Router as 4-Tier AI Router
+    participant Ext as External LLM APIs (T0-T3)
+    participant Local as Local Regex Parser (T4)
 
-| File/Folder | Responsibility |
-|-------------|---------------|
-| `lib/main.dart` | App entry point, `MainChassis` shell, all screens |
-| `lib/models/transaction.dart` | Transaction domain model |
-| `lib/models/chat_message.dart` | Chat message domain model |
-| `lib/models/account.dart` | FinAccount model, buildAccountIcon helper |
-| `lib/models/savings.dart` | Budget, SavingsHistoryLog, SavingsGoal models |
-| `lib/models/models.dart` | Barrel export for all models |
-| `lib/utils/theme.dart` | `NectarTheme` design system (dark/light, color tokens) |
-| `lib/utils/formatters.dart` | `formatRupiah`, `formatFullRupiah`, `getCategoryEmoji` |
-| `lib/utils/constants.dart` | API endpoints, SharedPreferences keys, default categories |
-| `web/index.html` | HTML shell with Datadog RUM & Logs SDK |
-
-**State Management:** Local `StatefulWidget` + `SharedPreferences` (no external state manager).
-
-**Screens (inside `_MainChassisState`):**
-| Screen | Description |
-|--------|-------------|
-| 🏠 Dashboard | Balance summary, spending chart, quick-add transaction |
-| 💬 Chat | FIN-PAL AI companion (text + image/receipt input) |
-| 📋 Transactions | Filtered list, search, category filter, delete |
-| 🐖 Savings | Savings goals progress, deposit/withdraw |
-| 🏦 Accounts | Multi-wallet management, transfers |
-| 📊 Reports | Monthly trend chart, donut chart by category |
-| ⚙️ Settings | Theme, currency, slay mode, data export/import |
-
----
-
-### Backend — Node.js/TypeScript
-
-| File | Responsibility |
-|------|---------------|
-| `server.ts` | Express server, API routes, Datadog LLM tracing |
-| `package.json` | `express`, `dd-trace`, `dotenv`, `esbuild` |
-| `Dockerfile` | Multi-stage build: Flutter Web → Node.js runtime |
-
-**API Routes:**
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/api/llama/chat` | CORS proxy to Llama Vision inference service |
-| `GET` | `/*` | Serve Flutter web SPA (fallback to `index.html`) |
-
----
-
-### AI Models
-
-```
-Llama 3.2 11B Vision (GKE GPU Node)
-├── Receipt image OCR & item extraction
-├── Encouraging or savage Gen-Z Indoglish chat replies & transaction parsing
-├── OpenAI-compatible API via vLLM
-├── 2× NVIDIA L4 GPU, tensor-parallel-size=2
-└── Proxied through Node.js (CORS bypass)
+    User->>App: Send chat message or receipt photo
+    opt Receipt image attached
+        App->>App: Compress & resize photo (~150KB JPEG/PNG)
+    end
+    App->>Guard: POST /api/ai/chat or /api/ai/receipt
+    Guard->>Guard: Check CORS, payload size, & IP rate limit (20/min)
+    alt Validation or rate limit fails
+        Guard-->>App: HTTP 400 / 405 / 429 JSON error
+    else Request valid
+        Guard->>Router: Normalized domain request
+        loop Tier 0 (BYOK) -> Tier 1 (Gemini) -> Tier 2 (Groq) -> Tier 3 (OpenRouter)
+            Router->>Ext: Call provider with strict timeout (3.5s - 6.5s)
+            alt 2xx + valid JSON schema
+                Ext-->>Router: Normalized transaction(s) + friendly reply
+            else 429 / 5xx / timeout / malformed JSON
+                Router->>Router: Record ProviderAttempt & continue to next tier
+            end
+        end
+        opt All external tiers exhausted or unconfigured
+            Router->>Local: Parse multi-clause Rupiah/shorthand locally
+            Local-->>Router: Deterministic result (tier: 4, provider: local-fallback)
+        end
+        Router-->>App: JSON + meta { provider, tier, model, fallbackUsed }
+        App-->>User: Render confirmation card(s) + provider badge
+    end
 ```
 
 ---
 
-### Infrastructure (Kubernetes)
+## 4. Frontend Architecture (Flutter Web)
 
-```
-GKE standard-cluster (asia-southeast1, 9 nodes, e2-standard-8)
-│
-├── namespace: finpal
-│   ├── Deployment/finpal-app     ← 2 replicas
-│   │   resources: 200m–500m CPU, 256–512Mi RAM
-│   │   image: asia-southeast1-docker.pkg.dev/datadogai-event/finpal-repo/finpal-app:latest
-│   └── Service/finpal-app-service ← LoadBalancer → 35.198.224.79:80
-│
-├── namespace: default
-│   ├── Deployment/llama-3-2-11b-vision ← 1 replica, GPU node
-│   │   resources: 15 CPU, 58Gi RAM, 2× nvidia.com/gpu
-│   │   nodeSelector: cloud.google.com/gke-accelerator: nvidia-l4
-│   └── Service/llama-3-2-11b-vision-service ← ClusterIP :8000
-│
-└── namespace: datadog
-    ├── DatadogAgent/datadog          ← Operator CR (DaemonSet)
-    │   features: APM, logs, orchestrator, GPU, admissionController
-    └── DatadogAgentProfile/gpu-nodes ← GPU affinity profile
-```
-
-**Kubernetes Manifests (`k8s/`):**
-| File | Description |
-|------|-------------|
-| `finpal-deployment.yaml` | App Deployment + LoadBalancer Service |
-| `llama-deployment.yaml` | Llama 3.2 Vision GPU Deployment + Service |
-| `datadog-agent.yaml` | DatadogAgent Custom Resource (Operator) |
-| `datadog-gpu-profile.yaml` | GPU node affinity profile |
-| `datadog-values-GPU-GCP.yaml` | Helm values for Datadog chart install |
+- **Design System (`lib/utils/theme.dart`, `lib/widgets/common_widgets.dart`):**
+  - `NectarTheme` supports animated Dark/Light transitions, WCAG AA-compliant `textMuted`/`textSub` contrast tokens, hairline `border` tokens, `focusRing`, and `FontFeature.tabularFigures()` for financial figure alignment.
+  - Web boot polish in `web/index.html` adds `color-scheme`, dual `theme-color` meta tags, Google Fonts `preconnect`, `overscroll-behavior: none` for fine pointers, and a `prefers-reduced-motion`-aware splash overlay dismissed on `flutter-first-frame`.
+- **Modular Domain & Utility Layer:**
+  - `lib/models/`: Immutable/serializable models (`Transaction`, `FinAccount`, `SavingsGoal`, `RecurringRule`, `GamificationState`, `ChatMessage`).
+  - `lib/utils/`: Deterministic engines decoupled from Flutter widget trees so they can be unit-tested thoroughly (`split_bill_calculator.dart`, `debt_settlement_engine.dart`, `recurring_scheduler.dart`, `financial_health_calculator.dart`, `gamification_engine.dart`, `pin_security.dart`, `vault_snapshot.dart`, `amount_parser.dart`, `image_compressor*.dart`, `storage_guard.dart`).
+  - `lib/screens/`: Dedicated feature screens (`SplitBillScreen`, `HutangPiutangScreen`, `RecurringBillsScreen`, `FinpalWrappedScreen`, `GamificationScreen`, `PinLockScreen`, `CloudSyncScreen`, `KelolaAkunScreen`, `ManajemenKategoriScreen`, `TambahTransaksiScreen`, `TargetTabunganScreen`, `CategoryDetailScreen`).
 
 ---
 
-### Observability (Datadog)
+## 5. Backend Architecture (`api/` & `server.ts`)
 
-```
-Data Collection Sources:
-┌───────────────────┐   ┌───────────────────┐   ┌───────────────────┐
-│  Browser (RUM)    │   │  Node.js (dd-trace)│   │  DD Agent DaemonSet│
-│                   │   │                   │   │                   │
-│ - User sessions   │   │ - APM spans       │   │ - Container logs  │
-│ - Click tracking  │   │ - LLM spans       │   │ - GPU metrics     │
-│ - Core Web Vitals │   │   · llama-chat    │   │ - Node metrics    │
-│ - Network errors  │   │ - Token counts    │   │ - K8s events      │
-│ - JS errors       │   │                   │   │ - Process metrics │
-│ - Session replay  │   │                   │   │                   │
-└───────────────────┘   └───────────────────┘   └───────────────────┘
-         │                       │                       │
-         └───────────────────────┼───────────────────────┘
-                                 │
-                                 ▼
-                    Datadog Cloud (datadoghq.com)
-```
-
-**LLM Trace Spans:**
-| Span | Model | Metrics Tracked |
-|------|-------|-----------------|
-| `llama-vision-chat` | Llama 3.2 11B Vision | input_tokens, output_tokens, latency, messages |
+- **Deployment Parity:** Vercel runs each file under `api/` (`health.ts`, `config.ts`, `ai/chat.ts`, `ai/receipt.ts`, `ai/critique.ts`) as an independent Node.js `22.x` Serverless Function (native ESM requiring explicit `.js` extensions on relative imports — enforced by a regression test in `tests/backend/apiHandlers.test.ts`). For local full-stack runs or optional container deployments (`Dockerfile`), `server.ts` wraps the exact same handler functions behind Express and serves `build/web/`.
+- **Strict Type Boundaries & Anti-Slop Enforcement:**
+  - `api/_lib/types.ts` defines closed JSON domain contracts (`JsonValue`, `JsonObject`, `BoundaryValue`, `ApiJsonPayload`, `GeminiContent`, `OpenAiMessage`).
+  - `api/_lib/typeGuards.ts` and `api/_lib/httpHelpers.ts` parse incoming HTTP requests at the boundary with typed predicates (`isJsonObject`, `isStringValue`, `isFiniteNumber`, `parseJsonObjectText`).
+  - Vendored Oxlint rules in `tools/oxlint/anti-slop/` (`.oxlintrc.json`) enforce `0 errors, 0 warnings` across all 18 backend TS files (`no-unknown-parameters`, `no-unsafe-dictionary-type`, `no-runtime-typeof` outside type guards, `require-safety-comment-for-type-assertion`, `require-readable-spacing`, etc.).
+- **Rate Limiting (`api/_lib/rateLimiter.ts`):** Sliding-window in-memory limiter (`RATE_LIMIT_MAX=20` requests per `RATE_LIMIT_WINDOW_MS=60000` per client IP) returning `429` with `Retry-After` and `X-RateLimit-Remaining` headers.
 
 ---
 
-## Data Flow — AI Transaction Entry
+## 6. Data, Cloud Sync & Security Architecture
 
-```
-1. User: "beli boba 25k"
-         │
-2. Flutter → POST /api/llama/chat
-   { model: "meta-llama/Llama-3.2-11B-Vision-Instruct", messages: [...] }
-         │
-3. Node.js:
-   - Start LLM span: llmobs.trace({ name: 'llama-vision-chat' })
-   - Proxy request to vLLM on default namespace GKE service
-   - llmobs.annotate(tokens, input, output)
-         │
-4. Llama 3.2 Vision returns:
-   {
-     "choices": [{
-       "message": {
-         "role": "assistant",
-         "content": "{\"date\":\"2026-07-02\",\"category\":\"Food\",\"amount\":25000,\"description\":\"Boba drink\",\"type\":\"expense\",\"slangExplanation\":\"Literally sedekah ke boba bestie 💀\",\"reply\":\"25k on boba AGAIN?! Your wallet is crying 💸\"}"
-       }
-     }]
-   }
-         │
-5. Flutter:
-   - Saves Transaction to SharedPreferences
-   - Shows FIN-PAL reply in chat bubble
-   - Updates dashboard balance
-         │
-6. Datadog:
-   - LLM span visible in LLM Observability dashboard
-   - Token usage tracked
-   - RUM records user interaction
-```
+- **Guest-First Local Persistence:** All financial data runs locally in `SharedPreferences` via `VaultSnapshot` v2 serialization guarded by `storage_guard.dart`.
+- **Optional Supabase Cloud Sync (`supabase/schema.sql`):**
+  - `/api/config` exposes only `SUPABASE_URL` and the public `SUPABASE_ANON_KEY` (never `SUPABASE_SERVICE_ROLE_KEY` or AI provider keys).
+  - Authenticated users sync their `VaultSnapshot` to `public.finpal_vaults` protected by PostgreSQL Row Level Security (`auth.uid() = user_id`), using non-destructive timestamp/ID merging (`VaultSnapshot.merge`) on pull/push.
+- **Client Privacy & App Lock (`lib/utils/pin_security.dart`):**
+  - 4–6 digit PIN hashed with a per-user random salt and 1,000 rounds of pure-Dart FIPS 180-4 SHA-256 (`PinSecurity`), with 30-second lockout after 5 consecutive failed attempts.
+  - Global privacy toggle masks all sensitive numbers across tabs (`Rp ••••••` / `••••`).
+- **HTTP Security Headers (`vercel.json`):** Enforces `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, strict `Permissions-Policy`, and `Cache-Control: no-store, max-age=0` on `/api/*`.
 
 ---
 
-## CI/CD Pipeline
+## 7. CI/CD & Quality Gates
 
-```
-git push → gcloud builds submit
-         │
-         ▼ Cloud Build (~4 minutes)
-┌─────────────────────────────────────────────────────────────┐
-│  Stage 1 (Flutter Web)                                       │
-│  flutter pub get && flutter build web --release              │  ~70s
-│  Output: build/web/                                          │
-├─────────────────────────────────────────────────────────────┤
-│  Stage 2 (Node.js)                                           │
-│  npm ci && npm run build                                     │  ~15s
-│  Output: dist/server.cjs                                     │
-├─────────────────────────────────────────────────────────────┤
-│  Stage 3 (Final Image)                                       │
-│  Copy build/web + dist/ → node:20-alpine runtime            │
-└─────────────────────────────────────────────────────────────┘
-         │
-         ▼
-Artifact Registry: asia-southeast1-docker.pkg.dev/datadogai-event/finpal-repo/finpal-app:latest
-         │
-         ▼
-kubectl rollout restart deployment finpal-app -n finpal
-         │
-         ▼
-GKE: Rolling update (zero downtime, 2 replicas)
-     imagePullPolicy: Always → always pulls latest
-```
-
----
-
-## Environment Variables Reference
-
-| Variable | Set In | Required | Description |
-|----------|--------|----------|-------------|
-| `DD_API_KEY` | K8s Secret `datadog-secret` | ✅ | Datadog API key |
-| `LLAMA_URL` | K8s Deployment env | ✅ | Llama ClusterIP URL |
-| `DD_LLMOBS_ENABLED` | K8s Deployment env | ✅ | Enable LLM Observability |
-| `DD_LLMOBS_ML_APP` | K8s Deployment env | ✅ | App name in Datadog LLM dashboard |
-| `DD_LLMOBS_AGENTLESS_ENABLED` | K8s Deployment env | ✅ | Direct API submission |
-| `DD_SITE` | K8s Deployment env | ✅ | `datadoghq.com` |
-| `NODE_ENV` | K8s Deployment env | ⚠️ | `production` |
-
----
-
-*FinPal Wallet v1.0.0 — July 2026*
+- **GitHub Actions (`.github/workflows/ci.yml`):**
+  - `backend-ci`: `npm ci` → `npm run lint` (Oxlint anti-slop) → `npm run typecheck` → `npm test` (`20/20`) → `npm run build` (`esbuild` bundle).
+  - `flutter-ci`: `flutter pub get` → `flutter analyze` → `flutter test` (`68/68`) → `flutter build web --release --no-tree-shake-icons`.
+- **Vercel Production Pipeline (`scripts/vercel-build.sh`):** Automatically clones/caches Flutter `stable` when absent, compiles `build/web`, packages `api/*.ts` serverless endpoints, and publishes to `https://finpal-wallet-v2.vercel.app`.
